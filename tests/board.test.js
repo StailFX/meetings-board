@@ -1,4 +1,4 @@
-const { applyTaskUpdate, boardSections, sourcePath, trackerText } = require('../src/board.ts')
+const { applyTaskUpdate, boardSections, isIsoDate, sourcePath, trackerText } = require('../src/board.ts')
 const { tasks } = require('../fixtures/team_board_sample.json')
 
 const pending = { ...tasks[0], assignmentState: 'pending' }
@@ -56,4 +56,28 @@ test('completing an accepted assignment keeps the task and source IDs', () => {
 test('tasks saved before assignment confirmation was added still appear on the board', () => {
   const { assignmentState, ...legacyTask } = tasks[0]
   expect(boardSections([legacyTask]).todo.map(task => task.id)).toEqual(['t1'])
+})
+
+test('sourcePath appends encoded revision only when sourceRevisionId is non-empty', () => {
+  expect(sourcePath({ meetingId: 'm1', segmentId: 's1' })).toBe('/sources/m1/segments/s1')
+  expect(sourcePath({ meetingId: 'm1', segmentId: 's1', sourceRevisionId: null })).toBe('/sources/m1/segments/s1')
+  expect(sourcePath({ meetingId: 'm1', segmentId: 's1', sourceRevisionId: '   ' })).toBe('/sources/m1/segments/s1')
+  expect(sourcePath({ meetingId: 'm1', segmentId: 's1', sourceRevisionId: 'rev/2 1' }))
+    .toBe('/sources/m1/segments/s1?revision=rev%2F2%201')
+})
+
+test('trackerText includes sourceRevisionId in the canonical source route', () => {
+  expect(trackerText({
+    ...tasks[0],
+    source: { meetingId: 'm1', segmentId: 't1-s', sourceRevisionId: 'r2' },
+  })).toContain('Источник: /sources/m1/segments/t1-s?revision=r2')
+})
+
+test('isIsoDate accepts valid calendar dates and rejects empty or malformed values', () => {
+  expect(isIsoDate('2026-12-12')).toBe(true)
+  expect(isIsoDate('2024-02-29')).toBe(true)
+
+  for (const invalid of [undefined, null, '', '   ', '2026-1-5', '2026/12/12', '2026-12-12T00:00:00Z', 'invalid', '2026-02-30', '2025-02-29', '2026-13-01', '2026-00-10']) {
+    expect(isIsoDate(invalid)).toBe(false)
+  }
 })

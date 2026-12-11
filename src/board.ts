@@ -4,6 +4,7 @@ export type AssignmentState = 'pending' | 'accepted' | 'rejected'
 export type TaskSource = {
   meetingId: string
   segmentId: string
+  sourceRevisionId?: string | null
 }
 
 export type Task = {
@@ -83,7 +84,15 @@ export function applyTaskUpdate(task: Task, command: TaskCommand, actor: string 
 }
 
 export function sourcePath(source: TaskSource) {
-  return `/sources/${encodeURIComponent(source.meetingId)}/segments/${encodeURIComponent(source.segmentId)}`
+  const base = `/sources/${encodeURIComponent(source.meetingId)}/segments/${encodeURIComponent(source.segmentId)}`
+  const revision = source.sourceRevisionId?.trim()
+  return revision ? `${base}?revision=${encodeURIComponent(revision)}` : base
+}
+
+export function isIsoDate(value?: string | null): value is string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const date = new Date(`${value}T00:00:00Z`)
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
 export function appHref(basePath: string, route: string) {

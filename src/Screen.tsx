@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { boardSections, columns, nextStatus, todayIsoDate, trackerText, type BoardServices, type Task, type TaskChange, type TaskPatch } from './board'
+import { boardSections, columns, isIsoDate, nextStatus, todayIsoDate, trackerText, type BoardServices, type Task, type TaskChange, type TaskPatch } from './board'
 import { BoardLink, DueDate, SourceLink, type Navigation } from './ui'
 import { createStandBoard, readSessionValue, saveSessionValue, standaloneHref } from './standBoard'
 import styles from './board.css?inline'
@@ -65,6 +65,13 @@ export default function Screen({ context }: { context: BoardContext }) {
   </section>
 }
 
+function newRequestId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+
 function detailId(route: string | undefined) {
   const match = route?.match(/^\/board\/tasks\/([^/?#]+)\/?$/)
   if (!match) return undefined
@@ -121,7 +128,7 @@ function Board({ context, services }: { context: BoardContext; services: BoardSe
     setFeedback(undefined)
     try {
       await services.updateTask({
-        taskId: task.id, expectedRevision: task.revision, requestId: crypto.randomUUID(), patch,
+        taskId: task.id, expectedRevision: task.revision, requestId: newRequestId(), patch,
       })
       setFeedback({ text: message })
     } catch (error) {
@@ -216,21 +223,33 @@ function TaskCard({ task, context, detail, locked, onUpdate }: {
   onUpdate: (patch: TaskPatch, message: string) => void
 }) {
   const [copied, setCopied] = useState(false)
+  const [manualCopy, setManualCopy] = useState(false)
+  const copyTimer = useRef<number>()
+  useEffect(() => () => window.clearTimeout(copyTimer.current), [])
+
   const isAssignee = Boolean(context.actor) && context.actor === task.assignee
   const pending = task.assignmentState === 'pending'
   const rejected = task.assignmentState === 'rejected'
   const next = nextStatus[task.status]
   const statusLabel = pending ? 'Ожидает принятия' : rejected ? 'Назначение отклонено' : columns.find(column => column.status === task.status)?.label
-  const effectiveDate = context.asOfDate ?? todayIsoDate()
-  const overdue = !pending && !rejected && task.status !== 'done' && Boolean(task.dueDate && task.dueDate < effectiveDate)
+  const effectiveDate = isIsoDate(context.asOfDate) ? context.asOfDate : todayIsoDate()
+  const overdue = !pending && !rejected && task.status !== 'done' && isIsoDate(task.dueDate) && task.dueDate < effectiveDate
 
   async function copyForTracker() {
+    if (manualCopy) {
+      setManualCopy(false)
+      return
+    }
     try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
       await navigator.clipboard.writeText(trackerText(task))
+      setManualCopy(false)
       setCopied(true)
-      window.setTimeout(() => setCopied(false), 2000)
+      window.clearTimeout(copyTimer.current)
+      copyTimer.current = window.setTimeout(() => setCopied(false), 2000)
     } catch {
       setCopied(false)
+      setManualCopy(true)
     }
   }
 
@@ -259,5 +278,16 @@ function TaskCard({ task, context, detail, locked, onUpdate }: {
         {next === 'done' ? 'Завершить' : 'Начать'}
       </button>}
     </div>
+    {detail && manualCopy && <div className="rb-tracker-fallback">
+      <p className="rb-muted">Скопируйте текст для трекера вручную</p>
+      <textarea
+        className="rb-tracker-text"
+        readOnly
+        rows={5}
+        value={trackerText(task)}
+        aria-label="Текст для трекера"
+        onFocus={event => event.currentTarget.select()}
+      />
+    </div>}
   </article>
 }

@@ -20,6 +20,10 @@ export function saveSessionValue(key: string, value: string) {
   try { window.sessionStorage.setItem(key, value) } catch { /* The current tab still has the in-memory value. */ }
 }
 
+export function removeSessionValue(key: string) {
+  try { window.sessionStorage.removeItem?.(key) } catch { /* Ignore storage restrictions. */ }
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
@@ -32,7 +36,8 @@ function isTask(value: unknown): value is Task {
       .every(field => field == null || typeof field === 'string')
     && (value.assignmentState === undefined || ['pending', 'accepted', 'rejected'].some(s => s === value.assignmentState))
     && (value.source == null || (record(value.source) && typeof value.source.meetingId === 'string'
-      && typeof value.source.segmentId === 'string'))
+      && typeof value.source.segmentId === 'string'
+      && (value.source.sourceRevisionId == null || typeof value.source.sourceRevisionId === 'string')))
 }
 
 class ApiError extends Error {
@@ -59,7 +64,7 @@ export function createStandBoard(getActor: () => string): BoardServices<TaskChan
     return payload
   }
 
-  async function taskRequest(path: string, body?: object) {
+  function ensureSession() {
     session ??= request('/session').then(payload => {
       if (!record(payload) || typeof payload.sessionToken !== 'string' || !payload.sessionToken) {
         throw new Error('Не удалось открыть сессию.')
@@ -70,8 +75,24 @@ export function createStandBoard(getActor: () => string): BoardServices<TaskChan
       session = undefined
       throw error
     })
-    await session
-    return request(path, body)
+    return session
+  }
+
+  async function taskRequest(path: string, body?: object) {
+    const activeSession = ensureSession()
+    await activeSession
+    try {
+      return await request(path, body)
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 401) throw error
+      if (session === activeSession) {
+        session = undefined
+        token = null
+        removeSessionValue(tokenKey)
+      }
+      await ensureSession()
+      return request(path, body)
+    }
   }
 
   function requireTask(value: unknown) {

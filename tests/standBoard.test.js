@@ -6,7 +6,7 @@ const originalFetch = global.fetch
 
 beforeEach(() => {
   global.window = { location: { hostname: 'ift-1.brojs.ru' }, sessionStorage: {
-    getItem: jest.fn(() => 'previous'), setItem: jest.fn(),
+    getItem: jest.fn(() => 'previous'), setItem: jest.fn(), removeItem: jest.fn(),
   } }
   global.fetch = jest.fn()
 })
@@ -84,4 +84,46 @@ test('notifies subscribers after a save and reloads for entity-only shell notifi
     unsubscribe()
     shell.close()
   }
+})
+
+test('refreshes the session once and retries when a task request returns 401', async () => {
+  const board = createStandBoard(() => 'Анна')
+  respond({ sessionToken: 'stale' })
+  respond({ detail: 'expired' }, 401)
+  respond({ sessionToken: 'fresh' })
+  respond({ tasks })
+
+  const result = await board.listTasks({})
+  expect(result).toEqual(tasks)
+  expect(window.sessionStorage.removeItem).toHaveBeenCalledWith(tokenKey)
+  expect(window.sessionStorage.setItem).toHaveBeenLastCalledWith(tokenKey, 'fresh')
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/session', '/tasks', '/session', '/tasks']
+    .map(path => 'https://replica.readmepls.ru/api' + path))
+  expect(new Headers(fetch.mock.calls[1][1].headers).get('X-Replica-Session')).toBe('stale')
+  expect(new Headers(fetch.mock.calls[2][1].headers).get('X-Replica-Session')).toBeNull()
+  expect(new Headers(fetch.mock.calls[3][1].headers).get('X-Replica-Session')).toBe('fresh')
+})
+
+test('surfaces 401 if the retried request after session refresh still fails', async () => {
+  const board = createStandBoard(() => 'Анна')
+  respond({ sessionToken: 'stale' })
+  respond({ detail: 'expired' }, 401)
+  respond({ sessionToken: 'fresh' })
+  respond({ detail: 'still unauthorized' }, 401)
+
+  await expect(board.listTasks({})).rejects.toThrow('still unauthorized')
+  expect(fetch).toHaveBeenCalledTimes(4)
+})
+
+test('accepts optional sourceRevisionId in task payloads and rejects non-string values', async () => {
+  const board = createStandBoard(() => 'Анна')
+  const withRevision = { ...tasks[0], source: { ...tasks[0].source, sourceRevisionId: 'r2' } }
+  const withNullRevision = { ...tasks[1], source: { ...tasks[1].source, sourceRevisionId: null } }
+  respond({ sessionToken: 'ok' })
+  respond({ tasks: [withRevision, withNullRevision] })
+
+  expect(await board.listTasks({})).toEqual([withRevision, withNullRevision])
+
+  respond({ tasks: [{ ...tasks[0], source: { ...tasks[0].source, sourceRevisionId: 123 } }] })
+  await expect(board.listTasks({})).rejects.toThrow('Не удалось прочитать поручение.')
 })
