@@ -1,3 +1,201 @@
-export default function Screen() {
-  return <main><p>Реплика</p><h1>Доска поручений и общие UI-компоненты</h1><p>Стартовый экран приложения meetings-board.</p></main>
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { boardSections, columns, nextStatus, type BoardServices, type Task, type TaskPatch } from './board'
+import { BoardLink, DueDate, SourceLink, type Navigation } from './ui'
+import styles from './board.css?inline'
+
+export type BoardContext = Navigation & {
+  route?: string
+  actor?: string
+  asOfDate?: string
+  services?: BoardServices
+}
+
+export default function Screen({ context }: { context: BoardContext }) {
+  return <section className="replica-board" aria-label="Доска поручений">
+    <style>{styles}</style>
+    <header className="rb-header"><h1>Доска поручений</h1></header>
+    {context.services
+      ? <Board context={context} services={context.services} />
+      : <p className="rb-panel">Доска пока не подключена к данным команды.</p>}
+  </section>
+}
+
+function detailId(route: string | undefined) {
+  const match = route?.match(/^\/board\/tasks\/([^/?#]+)\/?$/)
+  if (!match) return undefined
+  try {
+    return decodeURIComponent(match[1])
+  } catch {
+    return match[1]
+  }
+}
+
+function Board({ context, services }: { context: BoardContext; services: BoardServices }) {
+  const taskId = detailId(context.route)
+  const [tasks, setTasks] = useState<readonly Task[]>()
+  const [readError, setReadError] = useState(false)
+  const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>()
+  const [working, setWorking] = useState(false)
+  const request = useRef(0)
+  const saving = useRef(false)
+
+  const reload = useCallback(async () => {
+    const requestId = ++request.current
+    try {
+      const task = taskId ? await services.getTask(taskId) : undefined
+      const result = taskId ? (task ? [task] : []) : await services.listTasks({})
+      if (request.current === requestId) {
+        setTasks(result)
+        setReadError(false)
+      }
+    } catch {
+      if (request.current === requestId) setReadError(true)
+    }
+  }, [services, taskId])
+
+  useEffect(() => {
+    void reload()
+    const unsubscribe = services.subscribe?.('task', reload)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void reload()
+    }
+    window.addEventListener('focus', reload)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      request.current++
+      unsubscribe?.()
+      window.removeEventListener('focus', reload)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [reload, services])
+
+  async function update(task: Task, patch: TaskPatch, message: string) {
+    if (saving.current) return
+    saving.current = true
+    setWorking(true)
+    setFeedback(undefined)
+    try {
+      await services.updateTask({
+        taskId: task.id, expectedRevision: task.revision, requestId: crypto.randomUUID(), patch,
+      })
+      setFeedback({ text: message })
+    } catch (error) {
+      setFeedback({
+        text: error instanceof Error ? error.message : 'Не удалось сохранить поручение. Повторите действие.',
+        error: true,
+      })
+    } finally {
+      await reload()
+      saving.current = false
+      setWorking(false)
+    }
+  }
+
+  const taskCard = (task: Task) => <TaskCard
+    key={task.id}
+    task={task}
+    context={context}
+    locked={working}
+    detail={Boolean(taskId)}
+    onUpdate={(patch, message) => void update(task, patch, message)}
+  />
+
+  return <>
+    {taskId && <p className="rb-back"><BoardLink path="/board" navigation={context}>← Все поручения</BoardLink></p>}
+    {feedback && <p className="rb-panel rb-feedback" role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
+    {readError && <div className="rb-panel rb-feedback" role="alert">
+      Не удалось загрузить поручения.
+      <button type="button" className="rb-button rb-secondary" onClick={() => void reload()}>Повторить</button>
+    </div>}
+    {!tasks && !readError && <p role="status" className="rb-panel">Загружаем поручения…</p>}
+    {tasks && (taskId
+      ? tasks.length > 0 ? taskCard(tasks[0]) : <p className="rb-panel">Поручение не найдено.</p>
+      : <BoardColumns tasks={tasks} renderCard={taskCard} />)}
+  </>
+}
+
+function BoardColumns({ tasks, renderCard }: { tasks: readonly Task[]; renderCard: (task: Task) => JSX.Element }) {
+  const [meeting, setMeeting] = useState('')
+  const [assignee, setAssignee] = useState('')
+  const meetings = new Map(tasks.map(task => [task.meetingId, task.meetingTitle ?? task.meetingId]))
+  const assignees = [...new Set(tasks.flatMap(task => task.assignee ? [task.assignee] : []))]
+  const visible = tasks.filter(task => (!meeting || task.meetingId === meeting) && (!assignee || task.assignee === assignee))
+  const sections = boardSections(visible)
+
+  if (!tasks.length) return <p className="rb-panel">Опубликованных поручений пока нет.</p>
+
+  function reset() {
+    setMeeting('')
+    setAssignee('')
+  }
+
+  return <>
+    <div className="rb-filters">
+      <label>Встреча<select value={meeting} onChange={event => setMeeting(event.target.value)}>
+        <option value="">Все встречи</option>
+        {[...meetings].map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+      </select></label>
+      <label>Исполнитель<select value={assignee} onChange={event => setAssignee(event.target.value)}>
+        <option value="">Все исполнители</option>
+        {assignees.map(name => <option key={name}>{name}</option>)}
+      </select></label>
+    </div>
+    {!visible.length ? <div className="rb-panel">
+      <p>Поручений с такими фильтрами нет.</p>
+      <button className="rb-button rb-secondary" type="button" onClick={reset}>Сбросить фильтры</button>
+    </div> : <>
+      <section className="rb-panel rb-pending" aria-label="Ожидают ответа">
+        <h2>Ожидают ответа <span className="rb-count">{sections.pending.length}</span></h2>
+        {sections.pending.length ? <div className="rb-pending-cards">{sections.pending.map(renderCard)}</div>
+          : <p className="rb-muted">Сейчас нет запросов на подтверждение.</p>}
+      </section>
+      <div className="rb-columns">
+        {columns.map(({ status, label }) => <section key={status} className="rb-column" aria-label={label}>
+          <h2>{label} <span className="rb-count">{sections[status].length}</span></h2>
+          {sections[status].length ? sections[status].map(renderCard) : <p className="rb-muted">Нет поручений</p>}
+        </section>)}
+      </div>
+      {sections.rejected.length > 0 && <section className="rb-panel" aria-label="Отклонённые назначения">
+        <h2>Отклонённые назначения</h2>
+        <div className="rb-pending-cards">{sections.rejected.map(renderCard)}</div>
+      </section>}
+    </>}
+  </>
+}
+
+function TaskCard({ task, context, detail, locked, onUpdate }: {
+  task: Task
+  context: BoardContext
+  detail: boolean
+  locked: boolean
+  onUpdate: (patch: TaskPatch, message: string) => void
+}) {
+  const isAssignee = Boolean(context.actor) && context.actor === task.assignee
+  const pending = task.assignmentState === 'pending'
+  const rejected = task.assignmentState === 'rejected'
+  const next = nextStatus[task.status]
+  const statusLabel = pending ? 'Ожидает принятия' : rejected ? 'Назначение отклонено' : columns.find(column => column.status === task.status)?.label
+  const overdue = !pending && !rejected && task.status !== 'done' && Boolean(task.dueDate && context.asOfDate && task.dueDate < context.asOfDate)
+
+  return <article className="rb-card">
+    <h3>{detail ? task.title : <BoardLink path={`/board/tasks/${encodeURIComponent(task.id)}`} navigation={context}>{task.title}</BoardLink>}</h3>
+    {(pending || rejected || detail) && <span className={`rb-badge ${pending ? 'rb-badge-pending' : ''}`}>{statusLabel}</span>}
+    <dl className="rb-task-meta">
+      <dt>Встреча</dt><dd>{task.meetingTitle ?? task.meetingId}</dd>
+      <dt>Исполнитель</dt><dd>{task.assignee ?? 'Не назначен'}</dd>
+      {task.proposedBy && <><dt>Предложил</dt><dd>{task.proposedBy}</dd></>}
+      <dt>Срок</dt><dd><DueDate value={task.dueDate} overdue={overdue} /></dd>
+    </dl>
+    <div className="rb-actions">
+      {task.source && <SourceLink source={task.source} navigation={context} />}
+      {isAssignee && pending && <>
+        <button className="rb-button" type="button" disabled={locked} onClick={() => onUpdate({ assignmentState: 'accepted' }, 'Поручение принято')}>Беру в работу</button>
+        <button className="rb-button rb-secondary" type="button" disabled={locked} onClick={() => onUpdate({ assignmentState: 'rejected' }, 'Назначение отклонено')}>Отклонить</button>
+      </>}
+      {isAssignee && !pending && !rejected && next && <button className="rb-button rb-secondary" type="button" disabled={locked}
+        onClick={() => onUpdate({ status: next }, next === 'done' ? 'Поручение завершено' : 'Поручение в работе')}>
+        {next === 'done' ? 'Завершить' : 'Начать'}
+      </button>}
+    </div>
+  </article>
 }

@@ -1,2 +1,24 @@
 <!doctype html>
-<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Доска поручений и общие UI-компоненты</title><div id="app"></div><script type="module" src="/src/dev.tsx"></script></html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Доска поручений · Реплика</title>
+  <style>
+    body { margin: 0; background: #f6f7f1; font-family: Inter, system-ui, sans-serif; }
+    .preview-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px clamp(16px, 3vw, 36px); background: #103f36; color: #fff; }
+    .preview-header a { color: inherit; font-size: 20px; font-weight: 700; text-decoration: none; }
+    .preview-header label { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+    .preview-header select { padding: 6px 8px; border-radius: 6px; font: inherit; }
+    .preview-header :is(a, select):focus-visible { outline: 3px solid #d8f6a2; outline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <header class="preview-header">
+    <a href="/board">Реплика</a>
+    <label>Демороль <select id="demo-role"></select></label>
+  </header>
+  <div id="app"></div>
+  <script type="module" src="/src/dev.tsx"></script>
+</body>
+</html>
