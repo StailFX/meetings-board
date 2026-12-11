@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { boardSections, columns, nextStatus, todayIsoDate, trackerText, type BoardServices, type Task, type TaskPatch } from './board'
+import { boardSections, columns, nextStatus, todayIsoDate, trackerText, type BoardServices, type Task, type TaskChange, type TaskPatch } from './board'
 import { BoardLink, DueDate, SourceLink, type Navigation } from './ui'
+import { createStandBoard, readSessionValue, saveSessionValue, standaloneHref } from './standBoard'
 import styles from './board.css?inline'
 
 export type BoardContext = Navigation & {
@@ -9,7 +10,46 @@ export type BoardContext = Navigation & {
   asOfDate?: string
   embedded?: boolean
   signal?: AbortSignal
-  services?: BoardServices
+  services?: BoardServices<TaskChange | undefined>
+}
+
+const actors = ['Анна', 'Олег', 'Редактор']
+const actorKey = 'replica.shell.actor.v1'
+
+function standaloneRoute() {
+  return window.location.hash.slice(1) || '/board'
+}
+
+function hrefFor(path: string) {
+  return standaloneHref(path, window.location.hostname)
+}
+
+export function StandaloneBoard() {
+  const [route, setRoute] = useState(standaloneRoute)
+  const [actor, setActor] = useState(() => {
+    const saved = readSessionValue(actorKey)
+    return actors.find(name => name === saved) ?? actors[0]
+  })
+  const currentActor = useRef(actor)
+  const [services] = useState(() => createStandBoard(() => currentActor.current))
+  useEffect(() => {
+    const sync = () => setRoute(standaloneRoute())
+    window.addEventListener('hashchange', sync)
+    return () => window.removeEventListener('hashchange', sync)
+  }, [])
+
+  function selectActor(name: string) {
+    currentActor.current = name
+    setActor(name)
+    saveSessionValue(actorKey, name)
+  }
+  return <>
+    <label>Участник <select value={actor} onChange={event => selectActor(event.target.value)}>
+      {actors.map(name => <option key={name}>{name}</option>)}
+    </select></label>
+    <Screen context={{ basePath: '/meetings-board', route, actor, services, hrefFor,
+      navigate: path => window.location.assign(hrefFor(path)) }} />
+  </>
 }
 
 export default function Screen({ context }: { context: BoardContext }) {
@@ -35,7 +75,7 @@ function detailId(route: string | undefined) {
   }
 }
 
-function Board({ context, services }: { context: BoardContext; services: BoardServices }) {
+function Board({ context, services }: { context: BoardContext; services: BoardServices<TaskChange | undefined> }) {
   const taskId = detailId(context.route)
   const [tasks, setTasks] = useState<readonly Task[]>()
   const [readError, setReadError] = useState(false)

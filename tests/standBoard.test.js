@@ -1,0 +1,87 @@
+const { createStandBoard, apiBase, standaloneHref } = require('../src/standBoard')
+const { tasks } = require('../fixtures/team_board_sample.json')
+const tokenKey = 'replica.session.token.v1'
+
+const originalFetch = global.fetch
+
+beforeEach(() => {
+  global.window = { location: { hostname: 'ift-1.brojs.ru' }, sessionStorage: {
+    getItem: jest.fn(() => 'previous'), setItem: jest.fn(),
+  } }
+  global.fetch = jest.fn()
+})
+afterEach(() => {
+  global.fetch = originalFetch
+  delete global.window
+  jest.restoreAllMocks()
+})
+const respond = (data, status = 200) => fetch.mockResolvedValueOnce(new Response(JSON.stringify(data), { status }))
+
+test('maps standalone API, board links and canonical source links by host', () => {
+  for (const host of ['ift-1.brojs.ru', 'static.brojs.ru']) {
+    expect(apiBase(host)).toBe('https://replica.readmepls.ru/api')
+  }
+  expect(apiBase('localhost')).toBe('/api')
+  expect(standaloneHref('/sources/m1/segments/s1', 'ift-1.brojs.ru')).toBe('/meetings-intake#/sources/m1/segments/s1')
+  expect(standaloneHref('/sources/m1/segments/s1', 'localhost')).toBe('/sources/m1/segments/s1')
+  expect(standaloneHref('/board/tasks/t1', 'ift-1.brojs.ru')).toBe('/meetings-board#/board/tasks/t1')
+})
+
+test('shares the session handshake, rotates the token and sends a revisioned actor update', async () => {
+  const board = createStandBoard(() => 'Олег')
+  respond({ sessionToken: 'rotated' })
+  respond({ tasks })
+  respond(tasks[0])
+  const [list, task] = await Promise.all([board.listTasks({ meetingId: 'm1' }), board.getTask('t/1')])
+  expect(list).toEqual(tasks.filter(t => t.meetingId === 'm1'))
+  expect(task).toEqual(tasks[0])
+  expect(window.sessionStorage.setItem).toHaveBeenCalledWith(tokenKey, 'rotated')
+  respond({ ...tasks[0], revision: 2 })
+  await board.updateTask({ taskId: 't/1', expectedRevision: 1, requestId: 'r1', patch: { status: 'done' } })
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/session', '/tasks', '/tasks/t%2F1', '/tasks/t%2F1']
+    .map(path => 'https://replica.readmepls.ru/api' + path))
+  for (const [index, [, init]] of fetch.mock.calls.entries()) {
+    expect(init.credentials).toBe('include')
+    expect(new Headers(init.headers).get('X-Replica-Session')).toBe(index === 0 ? 'previous' : 'rotated')
+  }
+  const init = fetch.mock.calls[3][1]
+  expect(init.method).toBe('POST')
+  expect(JSON.parse(init.body)).toEqual({ expectedRevision: 1, requestId: 'r1', actor: 'Олег', patch: { status: 'done' } })
+})
+
+test('uses memory when storage is denied, retries a failed session and returns null for missing tasks', async () => {
+  Object.defineProperty(window, 'sessionStorage', { get() { throw Error('denied') } })
+  const board = createStandBoard(() => 'Анна')
+  fetch.mockRejectedValueOnce(new TypeError('timeout'))
+  await expect(board.listTasks({})).rejects.toThrow('timeout')
+  respond({ sessionToken: 'memory' })
+  respond({ detail: 'missing' }, 404)
+  expect(await board.getTask('gone')).toBeNull()
+  expect(new Headers(fetch.mock.calls[2][1].headers).get('X-Replica-Session')).toBe('memory')
+})
+
+test.each([400, 500])('surfaces API errors (%s)', async status => {
+  respond({ sessionToken: 'test' })
+  respond({ detail: 'Ошибка сервера' }, status)
+  await expect(createStandBoard(() => 'Анна').listTasks({})).rejects.toThrow('Ошибка сервера')
+})
+
+test('notifies subscribers after a save and reloads for entity-only shell notifications', async () => {
+  const board = createStandBoard(() => 'Анна')
+  const shell = new BroadcastChannel('replica-sync-v1')
+  let resolveChange
+  const unsubscribe = board.subscribe('task', change => resolveChange(change))
+  try {
+    let incoming = new Promise(resolve => { resolveChange = resolve })
+    shell.postMessage({ entity: 'task' })
+    expect(await incoming).toBeUndefined()
+    incoming = new Promise(resolve => { resolveChange = resolve })
+    respond({ sessionToken: 'test' })
+    respond({ ...tasks[0], revision: 2 })
+    await board.updateTask({ taskId: tasks[0].id, expectedRevision: 1, requestId: 'save', patch: { status: 'done' } })
+    expect(await incoming).toEqual({ id: tasks[0].id, revision: 2 })
+  } finally {
+    unsubscribe()
+    shell.close()
+  }
+})

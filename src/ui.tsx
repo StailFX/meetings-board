@@ -3,6 +3,7 @@ import { appHref, sourcePath, type TaskSource } from './board'
 
 export type Navigation = {
   basePath: string
+  hrefFor?: (path: string) => string
   navigate?: (path: string) => void
 }
 
@@ -19,7 +20,7 @@ export function BoardLink({ path, navigation, children }: {
     navigation.navigate(path)
   }
 
-  return <a className="rb-link" href={appHref(navigation.basePath, path)} onClick={follow}>{children}</a>
+  return <a className="rb-link" href={navigation.hrefFor?.(path) ?? appHref(navigation.basePath, path)} onClick={follow}>{children}</a>
 }
 
 export function SourceLink({ source, navigation }: { source: TaskSource; navigation: Navigation }) {

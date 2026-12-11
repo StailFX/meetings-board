@@ -34,11 +34,11 @@ export type TaskCommand = {
 
 export type TaskChange = { id: string; revision: number }
 
-export type BoardServices = {
+export type BoardServices<Change = TaskChange> = {
   listTasks(filters: { meetingId?: string; assignee?: string }): Promise<readonly Task[]>
   getTask(taskId: string): Promise<Task | null | undefined>
   updateTask(command: TaskCommand): Promise<unknown>
-  subscribe?(entity: 'task', onChange: (change: TaskChange) => void): () => void
+  subscribe?(entity: 'task', onChange: (change: Change) => void): () => void
 }
 
 export const columns = [

@@ -1,3 +1,3 @@
 module.exports = {
-  transform: { '\\.ts$': '<rootDir>/tests/transform-ts.cjs' },
+  transform: { '\\.tsx?$': '<rootDir>/tests/transform-ts.cjs' },
 }
