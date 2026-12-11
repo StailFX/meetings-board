@@ -1,3 +1,99 @@
+body.rb-standalone-body,
+body:has(.rb-standalone-shell) {
+  margin: 0;
+  background: #f6f7f1;
+}
+
+.rb-standalone-shell {
+  box-sizing: border-box;
+  min-height: 100vh;
+  min-width: 0;
+  background: #f6f7f1;
+  color: #172e29;
+  font: 15px/1.5 Inter, system-ui, sans-serif;
+}
+.rb-standalone-shell *,
+.rb-standalone-shell *::before,
+.rb-standalone-shell *::after {
+  box-sizing: inherit;
+}
+
+.rb-standalone-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px clamp(16px, 3vw, 36px);
+  background: #123a32;
+  border-bottom: 1px solid rgba(216, 246, 162, .16);
+  color: #fff;
+}
+
+.rb-standalone-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -.02em;
+  line-height: 1.2;
+  text-decoration: none;
+}
+.rb-standalone-brand:hover {
+  color: #d8f6a2;
+}
+
+.rb-standalone-mark {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: #d8f6a2;
+}
+
+.rb-standalone-actor {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  color: #d7e5df;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.rb-standalone-actor select {
+  min-height: 36px;
+  max-width: 100%;
+  border: 1px solid #487368;
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: #1a4b41;
+  color: #fff;
+  color-scheme: dark;
+  font: 600 14px/1.2 Inter, system-ui, sans-serif;
+  cursor: pointer;
+}
+.rb-standalone-actor select:hover {
+  background: #21594d;
+  border-color: #6b9a8e;
+}
+.rb-standalone-actor select option {
+  background: #123a32;
+  color: #fff;
+}
+
+.rb-standalone-bar :is(a, select):focus-visible {
+  outline: 3px solid #d8f6a2;
+  outline-offset: 2px;
+}
+
 .replica-board {
   --rb-ink: #172e29;
   --rb-muted: #526961;
@@ -86,4 +182,22 @@
 @media (max-width: 760px) {
   .rb-filters label { flex: 1 1 100%; }
   .rb-filters select, .rb-tracker-text { font-size: 16px; }
+}
+@media (max-width: 480px) {
+  .rb-standalone-bar {
+    padding: 10px 16px;
+    gap: 8px 10px;
+  }
+  .rb-standalone-brand {
+    gap: 8px;
+    font-size: 16px;
+  }
+  .rb-standalone-actor {
+    gap: 6px;
+    font-size: 12px;
+  }
+  .rb-standalone-actor select {
+    padding: 6px 8px;
+    font-size: 14px;
+  }
 }

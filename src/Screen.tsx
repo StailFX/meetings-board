@@ -24,6 +24,10 @@ function hrefFor(path: string) {
   return standaloneHref(path, window.location.hostname)
 }
 
+export function standaloneHomeHref(host: string) {
+  return host === 'ift-1.brojs.ru' ? '/meetings-intake' : '/'
+}
+
 export function StandaloneBoard() {
   const [route, setRoute] = useState(standaloneRoute)
   const [actor, setActor] = useState(() => {
@@ -38,18 +42,37 @@ export function StandaloneBoard() {
     return () => window.removeEventListener('hashchange', sync)
   }, [])
 
+  useEffect(() => {
+    document.body?.classList.add('rb-standalone-body')
+    return () => {
+      document.body?.classList.remove('rb-standalone-body')
+    }
+  }, [])
+
   function selectActor(name: string) {
     currentActor.current = name
     setActor(name)
     saveSessionValue(actorKey, name)
   }
-  return <>
-    <label>Участник <select value={actor} onChange={event => selectActor(event.target.value)}>
-      {actors.map(name => <option key={name}>{name}</option>)}
-    </select></label>
+
+  const homeHref = standaloneHomeHref(window.location.hostname)
+
+  return <main className="rb-standalone-shell">
+    <header className="rb-standalone-bar">
+      <a className="rb-standalone-brand" href={homeHref}>
+        <span className="rb-standalone-mark" aria-hidden="true" />
+        <span>Реплика</span>
+      </a>
+      <label className="rb-standalone-actor">
+        <span>Участник</span>
+        <select value={actor} onChange={event => selectActor(event.target.value)}>
+          {actors.map(name => <option key={name}>{name}</option>)}
+        </select>
+      </label>
+    </header>
     <Screen context={{ basePath: '/meetings-board', route, actor, services, hrefFor,
       navigate: path => window.location.assign(hrefFor(path)) }} />
-  </>
+  </main>
 }
 
 export default function Screen({ context }: { context: BoardContext }) {
