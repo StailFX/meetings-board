@@ -1,4 +1,4 @@
-const { applyTaskUpdate, boardSections, sourcePath } = require('../src/board.ts')
+const { applyTaskUpdate, boardSections, sourcePath, trackerText } = require('../src/board.ts')
 const { tasks } = require('../fixtures/team_board_sample.json')
 
 const pending = { ...tasks[0], assignmentState: 'pending' }
@@ -8,6 +8,16 @@ const accept = {
   requestId: 'accept-t1',
   patch: { assignmentState: 'accepted' },
 }
+
+test('tracker export preserves the canonical source route', () => {
+  expect(trackerText(tasks[0])).toContain('Источник: /sources/m1/segments/t1-s')
+})
+
+test('tracker export encodes source identifiers and supports tasks without evidence', () => {
+  expect(trackerText({ ...tasks[0], source: { meetingId: 'm/1', segmentId: 's 1' } }))
+    .toContain('Источник: /sources/m%2F1/segments/s%201')
+  expect(trackerText({ ...tasks[0], source: null })).not.toContain('Источник:')
+})
 
 test('accepting an assignment places the same task in the todo column', () => {
   expect(boardSections([pending]).pending.map(task => task.id)).toEqual(['t1'])

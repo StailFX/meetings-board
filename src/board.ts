@@ -103,5 +103,6 @@ export function trackerText(task: Task) {
     `Встреча: ${task.meetingTitle ?? task.meetingId}`,
   ]
   if (task.quote) lines.push(`Цитата: «${task.quote}»`)
+  if (task.source) lines.push(`Источник: ${sourcePath(task.source)}`)
   return lines.join('\n')
 }
