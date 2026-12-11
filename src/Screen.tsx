@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { boardSections, columns, nextStatus, type BoardServices, type Task, type TaskPatch } from './board'
+import { boardSections, columns, nextStatus, todayIsoDate, trackerText, type BoardServices, type Task, type TaskPatch } from './board'
 import { BoardLink, DueDate, SourceLink, type Navigation } from './ui'
 import styles from './board.css?inline'
 
@@ -7,13 +7,18 @@ export type BoardContext = Navigation & {
   route?: string
   actor?: string
   asOfDate?: string
+  embedded?: boolean
+  signal?: AbortSignal
   services?: BoardServices
 }
 
 export default function Screen({ context }: { context: BoardContext }) {
-  return <section className="replica-board" aria-label="Доска поручений">
+  return <section className={`replica-board${context.embedded ? ' rb-embedded' : ''}`} aria-label="Доска поручений">
     <style>{styles}</style>
-    <header className="rb-header"><h1>Доска поручений</h1></header>
+    <header className="rb-header">
+      <p className="rb-eyebrow">Реплика / Исполнение</p>
+      <h1>Доска поручений</h1>
+    </header>
     {context.services
       ? <Board context={context} services={context.services} />
       : <p className="rb-panel">Доска пока не подключена к данным команды.</p>}
@@ -170,16 +175,29 @@ function TaskCard({ task, context, detail, locked, onUpdate }: {
   locked: boolean
   onUpdate: (patch: TaskPatch, message: string) => void
 }) {
+  const [copied, setCopied] = useState(false)
   const isAssignee = Boolean(context.actor) && context.actor === task.assignee
   const pending = task.assignmentState === 'pending'
   const rejected = task.assignmentState === 'rejected'
   const next = nextStatus[task.status]
   const statusLabel = pending ? 'Ожидает принятия' : rejected ? 'Назначение отклонено' : columns.find(column => column.status === task.status)?.label
-  const overdue = !pending && !rejected && task.status !== 'done' && Boolean(task.dueDate && context.asOfDate && task.dueDate < context.asOfDate)
+  const effectiveDate = context.asOfDate ?? todayIsoDate()
+  const overdue = !pending && !rejected && task.status !== 'done' && Boolean(task.dueDate && task.dueDate < effectiveDate)
+
+  async function copyForTracker() {
+    try {
+      await navigator.clipboard.writeText(trackerText(task))
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 2000)
+    } catch {
+      setCopied(false)
+    }
+  }
 
   return <article className="rb-card">
     <h3>{detail ? task.title : <BoardLink path={`/board/tasks/${encodeURIComponent(task.id)}`} navigation={context}>{task.title}</BoardLink>}</h3>
     {(pending || rejected || detail) && <span className={`rb-badge ${pending ? 'rb-badge-pending' : ''}`}>{statusLabel}</span>}
+    {detail && task.quote && <blockquote className="rb-quote">«{task.quote}»</blockquote>}
     <dl className="rb-task-meta">
       <dt>Встреча</dt><dd>{task.meetingTitle ?? task.meetingId}</dd>
       <dt>Исполнитель</dt><dd>{task.assignee ?? 'Не назначен'}</dd>
@@ -188,10 +206,14 @@ function TaskCard({ task, context, detail, locked, onUpdate }: {
     </dl>
     <div className="rb-actions">
       {task.source && <SourceLink source={task.source} navigation={context} />}
+      {detail && <button className="rb-button rb-secondary" type="button" onClick={() => void copyForTracker()}>
+        {copied ? 'Скопировано' : 'Для трекера'}
+      </button>}
       {isAssignee && pending && <>
         <button className="rb-button" type="button" disabled={locked} onClick={() => onUpdate({ assignmentState: 'accepted' }, 'Поручение принято')}>Беру в работу</button>
         <button className="rb-button rb-secondary" type="button" disabled={locked} onClick={() => onUpdate({ assignmentState: 'rejected' }, 'Назначение отклонено')}>Отклонить</button>
       </>}
+      {!isAssignee && pending && task.assignee && <span className="rb-muted">Подтверждает {task.assignee}</span>}
       {isAssignee && !pending && !rejected && next && <button className="rb-button rb-secondary" type="button" disabled={locked}
         onClick={() => onUpdate({ status: next }, next === 'done' ? 'Поручение завершено' : 'Поручение в работе')}>
         {next === 'done' ? 'Завершить' : 'Начать'}

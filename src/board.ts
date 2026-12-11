@@ -14,6 +14,7 @@ export type Task = {
   assignee?: string | null
   proposedBy?: string
   dueDate?: string | null
+  quote?: string | null
   status: TaskStatus
   assignmentState?: AssignmentState
   revision: number
@@ -87,4 +88,21 @@ export function sourcePath(source: TaskSource) {
 
 export function appHref(basePath: string, route: string) {
   return `${basePath.replace(/\/$/, '')}${route}`
+}
+
+export function todayIsoDate() {
+  const now = new Date()
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
+}
+
+export function trackerText(task: Task) {
+  const lines = [
+    `Задача: ${task.title}`,
+    `Исполнитель: ${task.assignee || 'Не назначен'}`,
+    `Срок: ${task.dueDate || 'Не указан'}`,
+    `Встреча: ${task.meetingTitle ?? task.meetingId}`,
+  ]
+  if (task.quote) lines.push(`Цитата: «${task.quote}»`)
+  if (task.source) lines.push(`Источник: ${sourcePath(task.source)}`)
+  return lines.join('\n')
 }

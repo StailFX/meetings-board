@@ -41,6 +41,8 @@ async function readTasks<Result>(read: (tasks: IDBObjectStore) => IDBRequest<Res
   })
 }
 
+const receipts = new Set<string>()
+
 export function demoBoard(actor: string | undefined): BoardServices {
   return {
     async listTasks({ meetingId, assignee }) {
@@ -49,6 +51,7 @@ export function demoBoard(actor: string | undefined): BoardServices {
     },
     getTask: taskId => readTasks<Task | undefined>(table => table.get(taskId)),
     async updateTask(command) {
+      if (receipts.has(command.requestId)) return
       const db = await openBoard()
       return new Promise<void>((resolve, reject) => {
         const transaction = db.transaction(store, 'readwrite')
@@ -69,6 +72,7 @@ export function demoBoard(actor: string | undefined): BoardServices {
         }
 
         transaction.oncomplete = () => {
+          receipts.add(command.requestId)
           channel?.postMessage({ id: updated.id, revision: updated.revision })
           resolve()
         }
