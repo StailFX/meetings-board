@@ -1,3 +1,4 @@
+import { Select } from '@replica/ui'
 import { createRoot } from 'react-dom/client'
 import fixture from '../fixtures/team_board_sample.json'
 import { sourcePath } from './board'
@@ -10,13 +11,18 @@ const roles = ['Анна', 'Олег', 'Редактор']
 const roleKey = 'replica-board-preview-actor'
 const savedRole = sessionStorage.getItem(roleKey)
 const actor = roles.find(role => role === savedRole) ?? roles[0]
-const role = document.querySelector<HTMLSelectElement>('#demo-role')!
-for (const name of roles) role.add(new Option(name, name))
-role.value = actor
-role.addEventListener('change', () => {
-  sessionStorage.setItem(roleKey, role.value)
-  location.reload()
-})
+createRoot(document.getElementById('demo-role')!).render(
+  <Select
+    aria-label="Демороль"
+    size="sm"
+    value={actor}
+    options={roles.map(name => ({ value: name, label: name }))}
+    onChange={name => {
+      sessionStorage.setItem(roleKey, name)
+      location.reload()
+    }}
+  />,
+)
 
 const element = document.getElementById('app')!
 const route = location.pathname
