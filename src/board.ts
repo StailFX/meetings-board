@@ -13,6 +13,7 @@ export type Task = {
   meetingTitle?: string
   title: string
   assignee?: string | null
+  assigneeUserId?: string | null
   proposedBy?: string
   dueDate?: string | null
   quote?: string | null

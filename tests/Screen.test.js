@@ -112,3 +112,30 @@ test('kit filters combine meeting and assignee and reset an empty board', async 
   expect(screen.getByRole('heading', { name: inProgress.title })).toBeTruthy()
   expect(screen.getByRole('heading', { name: pending.title })).toBeTruthy()
 })
+
+// IDs from auth_me_sample.json, kept local so CI can run the board independently.
+const user = { id: '5b0e7c1e-2f43-4d55-9a51-0d8f3c2b9a11' }
+const otherId = '9d1c3a7e-55b2-4c3f-8b0a-6e2f1d4c7b90'
+
+test.each([
+  ['member', user.id, true, true],
+  ['member', otherId, false, false],
+  ['member', undefined, false, false],
+  ['viewer', user.id, false, false],
+  ['owner', otherId, false, true],
+  ['lead', otherId, false, true],
+  ['lead', user.id, true, true],
+])('team %s with assignee %s has the expected actions', async (role, assigneeUserId, respond, changeStatus) => {
+  const tasks = [pending, inProgress].map(task => ({
+    ...task,
+    assignee: role === 'viewer' || assigneeUserId !== user.id ? 'Анна' : 'Ольга',
+    assigneeUserId,
+  }))
+  show(tasks, { auth: { role, user }, embedded: true })
+  await screen.findByRole('heading', { name: pending.title })
+  const waiting = card(pending.title)
+  expect(Boolean(waiting.queryByRole('button', { name: 'Беру в работу' }))).toBe(respond)
+  expect(Boolean(waiting.queryByRole('button', { name: 'Отклонить' }))).toBe(respond)
+  expect(waiting.queryByRole('button', { name: 'Начать' })).toBeNull()
+  expect(Boolean(card(inProgress.title).queryByRole('button', { name: 'Завершить' }))).toBe(changeStatus)
+})

@@ -104,6 +104,11 @@ export type BoardFlags = {
 export type BoardContext = Navigation & {
   route?: string
   actor?: string
+  auth?: {
+    role: 'owner' | 'lead' | 'member' | 'viewer'
+    user: { id: string }
+    permissions?: readonly string[]
+  }
   asOfDate?: string
   embedded?: boolean
   signal?: AbortSignal
@@ -649,7 +654,12 @@ export function TaskCard({
 
   useEffect(() => () => window.clearTimeout(copyTimer.current), [])
 
-  const isAssignee = Boolean(context.actor) && context.actor === task.assignee
+  const { auth, actor } = context
+  const manager = auth?.role === 'owner' || auth?.role === 'lead'
+  const canRespond = auth
+    ? (manager || auth.role === 'member') && Boolean(auth.user?.id) && auth.user?.id === task.assigneeUserId
+    : Boolean(actor) && actor === task.assignee
+  const canChangeStatus = manager || canRespond
   const pending = task.assignmentState === 'pending'
   const rejected = task.assignmentState === 'rejected'
   const next = nextStatus[task.status]
@@ -753,7 +763,7 @@ export function TaskCard({
             {copied ? 'Скопировано' : 'Для трекера'}
           </Button>
         )}
-        {isAssignee && pending && (
+        {canRespond && pending && (
           <>
             <Button
               className="rb-button"
@@ -775,10 +785,10 @@ export function TaskCard({
             </Button>
           </>
         )}
-        {!isAssignee && pending && task.assignee && (
+        {!canRespond && pending && task.assignee && (
           <PendingNote className="rb-muted rb-pending-note">Подтверждает {task.assignee}</PendingNote>
         )}
-        {isAssignee && !pending && !rejected && next && (
+        {canChangeStatus && !pending && !rejected && next && (
           <Button
             className="rb-button rb-secondary"
             variant="secondary"
