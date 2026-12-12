@@ -596,7 +596,7 @@ export const LaneColumn = styled.section`
 `
 
 export const ColumnEmpty = styled.p`
-  padding: 14px 12px;
+  padding: 16px;
   border-radius: 11px;
   border: 1px dashed rgba(16, 63, 54, 0.16);
   background: rgba(255, 255, 255, 0.45);
