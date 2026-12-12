@@ -1,8 +1,9 @@
 import { css } from '@emotion/react'
+import { ActionPill } from '@replica/ui'
 import styled from '@emotion/styled'
 import type { MouseEvent, ReactNode } from 'react'
 import { appHref, sourcePath, type TaskSource } from './board'
-import { rbBarWave, rbFadeUp, rbShimmer, rbSlideIn } from './theme'
+import { rbBarWave, rbFadeIn, rbShimmer } from './theme'
 
 const transient = {
   shouldForwardProp: (prop: string) => !prop.startsWith('$'),
@@ -151,7 +152,7 @@ export const ActorControl = styled.div`
 
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
   max-width: 100%;
 
@@ -165,7 +166,8 @@ export const ActorControl = styled.div`
 export const BoardSection = styled('section', transient)<{ $embedded?: boolean }>`
   box-sizing: border-box;
   min-width: 0;
-  padding: ${({ $embedded }) => ($embedded ? '0' : 'clamp(18px, 3vw, 36px)')};
+  container: board / inline-size;
+  padding: ${({ $embedded }) => ($embedded ? '0' : 'clamp(16px, 3vw, 32px)')};
   background: ${({ $embedded, theme }) => ($embedded ? 'transparent' : theme.bg)};
   color: ${({ theme }) => theme.ink};
   font: 15px/1.5 ${({ theme }) => theme.fonts.sans};
@@ -184,20 +186,21 @@ export const BoardSection = styled('section', transient)<{ $embedded?: boolean }
   }
 
   h1 {
-    font-size: clamp(28px, 4vw, 42px);
-    font-weight: 750;
-    letter-spacing: -0.035em;
-    color: #102a24;
+    font-size: clamp(30px, 4vw, 44px);
+    font-weight: 700;
+    line-height: 1.12;
+    letter-spacing: -0.045em;
   }
 
   h2 {
-    font-size: 16px;
+    font-size: 20px;
+    line-height: 1.25;
     font-weight: 700;
-    letter-spacing: -0.015em;
+    letter-spacing: -0.03em;
   }
 
   h3 {
-    font-size: 15.5px;
+    font-size: 16px;
     font-weight: 650;
     letter-spacing: -0.01em;
   }
@@ -218,16 +221,22 @@ export const BoardSection = styled('section', transient)<{ $embedded?: boolean }
 `
 
 export const BoardHeader = styled.header`
-  margin-bottom: 22px;
+  display: grid;
+  gap: 8px;
+  margin-bottom: 24px;
+
+  @container board (max-width: 600px) {
+    margin-bottom: 16px;
+  }
 `
 
 export const Eyebrow = styled.p`
   color: ${({ theme }) => theme.muted};
   text-transform: uppercase;
-  letter-spacing: 0.13em;
+  letter-spacing: 0.12em;
   font-size: 11px;
+  line-height: 1.4;
   font-weight: 700;
-  margin: 0 0 8px;
 `
 
 export const SrOnly = styled.span`
@@ -297,7 +306,7 @@ export const AvatarChip = styled('span', transient)<{ $variant?: 'default' | 'su
 export const AssigneeRow = styled.span`
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
 `
 
@@ -306,60 +315,60 @@ export const AssigneeRow = styled.span`
 export const FilterToolbar = styled.div`
   position: relative;
   z-index: 1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px 16px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 280px)) auto;
+  align-items: end;
+  gap: 16px;
   margin-bottom: 20px;
-  padding: 14px 16px;
+  padding: 16px 24px;
   background: ${({ theme }) => theme.surface};
   border: 1px solid rgba(16, 63, 54, 0.1);
-  border-radius: 14px;
+  border-radius: 16px;
   box-shadow: ${({ theme }) => theme.shadows.sm};
-  animation: ${rbFadeUp} 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ${rbFadeIn} 220ms ease-out;
 
-  @media (max-width: 760px) {
-    padding: 12px 14px;
-    gap: 10px 12px;
+  @container board (max-width: 600px) {
+    padding: 16px;
+    gap: 12px;
+    margin-bottom: 16px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @container board (max-width: 459px) {
+    grid-template-columns: minmax(0, 1fr);
   }
 `
 
 export const FilterField = styled.div`
   display: grid;
-  flex: 0 1 224px;
   min-width: 0;
-  gap: 5px;
-
-  @media (max-width: 760px) {
-    flex: 1 1 100%;
-  }
+  gap: 8px;
 `
 
 export const FilterLabel = styled.span`
-  color: ${({ theme }) => theme.muted};
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  color: ${({ theme }) => theme.ink};
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
 `
 
 export const FilterMeta = styled.div`
   display: inline-flex;
   align-items: center;
-  margin-left: auto;
+  justify-self: end;
   min-height: 40px;
 
-  @media (max-width: 760px) {
-    margin-left: 0;
-    min-height: auto;
+  @container board (max-width: 600px) {
+    justify-self: start;
+    min-height: 0;
   }
 `
 
 export const VisibleChip = styled.span`
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 6px 12px;
+  gap: 4px;
+  padding: 4px 12px;
   border-radius: 999px;
   background: #eff4eb;
   border: 1px solid rgba(16, 63, 54, 0.09);
@@ -419,9 +428,18 @@ export const BackRow = styled.p`
 
 const panelBase = css`
   border-radius: 16px;
-  padding: 18px;
-  margin-bottom: 18px;
-  animation: ${rbFadeUp} 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  padding: 24px;
+  margin-bottom: 20px;
+  animation: ${rbFadeIn} 220ms ease-out;
+
+  @container board (max-width: 600px) {
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+
+  > .rb-section-title {
+    margin-bottom: 16px;
+  }
 
   p + button {
     margin-top: 12px;
@@ -437,7 +455,6 @@ export const Panel = styled.div`
 
 export const EmptyPanel = styled(Panel)`
   text-align: left;
-  padding: 22px 20px;
 `
 
 export const FeedbackBanner = styled('div', transient)<{ $error?: boolean }>`
@@ -446,21 +463,20 @@ export const FeedbackBanner = styled('div', transient)<{ $error?: boolean }>`
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-  padding: 13px 16px;
+  padding: 12px 16px;
   border: 1px solid ${({ $error }) => ($error ? '#d99f96' : 'rgba(16, 63, 54, 0.1)')};
   border-left: 4px solid ${({ theme, $error }) => ($error ? theme.coral : theme.pine)};
   background: ${({ $error }) => ($error ? '#fff5f3' : '#f4f9f2')};
   color: ${({ $error }) => ($error ? '#7d251d' : '#143a31')};
   box-shadow: ${({ theme }) => theme.shadows.sm};
   font-weight: 550;
-  animation: ${rbSlideIn} 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 `
 
 export const SectionTitle = styled.h2`
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 14px;
+  overflow-wrap: anywhere;
 `
 
 const laneDotStyles: Record<LaneTone, ReturnType<typeof css>> = {
@@ -496,8 +512,10 @@ export const LaneDot = styled('span', transient)<{ $tone: LaneTone }>`
 
 export const CountBadge = styled.span`
   margin-left: auto;
+  flex: none;
   min-width: 24px;
-  padding: 2px 9px;
+  line-height: 22px;
+  padding: 0 8px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.88);
   border: 1px solid rgba(16, 63, 54, 0.09);
@@ -541,16 +559,26 @@ export const RejectedDeck = styled.section`
 export const ColumnsGrid = styled.div`
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  margin-bottom: 18px;
+  gap: 20px;
+  margin-bottom: 20px;
 
-  @media (max-width: 960px) {
+  @container board (max-width: 920px) {
+    gap: 16px;
+    margin-bottom: 16px;
     grid-template-columns: minmax(0, 1fr);
   }
 `
 
 export const LaneColumn = styled.section`
   display: grid;
+
+  @container board (min-width: 620px) and (max-width: 920px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    > :nth-child(2):last-child {
+      grid-column: 1 / -1;
+    }
+  }
   align-content: start;
   gap: 12px;
   padding: 16px;
@@ -558,11 +586,11 @@ export const LaneColumn = styled.section`
   border: 1px solid rgba(16, 63, 54, 0.08);
   border-radius: 16px;
   min-width: 0;
-  animation: ${rbFadeUp} 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ${rbFadeIn} 220ms ease-out;
 
   .rb-section-title {
-    margin-bottom: 2px;
-    padding-bottom: 10px;
+    grid-column: 1 / -1;
+    padding-bottom: 12px;
     border-bottom: 1px solid rgba(16, 63, 54, 0.08);
   }
 `
@@ -586,7 +614,10 @@ export const TaskCardSurface = styled('article', transient)<{
 }>`
   min-width: 0;
   overflow-wrap: anywhere;
-  padding: ${({ $detail }) => ($detail ? 'clamp(20px, 3vw, 28px)' : '16px')};
+  display: flex;
+  flex-direction: column;
+  container: task / inline-size;
+  padding: ${({ $detail }) => ($detail ? 'clamp(16px, 3vw, 24px)' : '16px')};
   max-width: ${({ $detail }) => ($detail ? '780px' : 'none')};
   background: ${({ theme }) => theme.surface};
   border: 1px solid
@@ -594,19 +625,13 @@ export const TaskCardSurface = styled('article', transient)<{
   border-radius: ${({ $detail }) => ($detail ? '16px' : '13px')};
   box-shadow: ${({ theme, $detail }) => ($detail ? theme.shadows.detail : theme.shadows.card)};
   opacity: ${({ $rejected }) => ($rejected ? 0.92 : 1)};
-  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease,
-    border-color 0.18s ease;
-  animation: ${rbFadeUp} 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: box-shadow 180ms ease, border-color 180ms ease;
 
-  ${({ $detail, theme }) =>
-    !$detail &&
-    css`
-      &:hover {
-        transform: translateY(-2px);
-        border-color: rgba(16, 63, 54, 0.24);
-        box-shadow: ${theme.shadows.cardHover};
-      }
-    `}
+  &:focus-within,
+  &:hover {
+    border-color: rgba(16, 63, 54, 0.24);
+    box-shadow: ${({ theme }) => theme.shadows.cardHover};
+  }
 
   h3 .rb-link {
     color: ${({ theme }) => theme.ink};
@@ -634,19 +659,20 @@ export const TaskCardSurface = styled('article', transient)<{
       }
 
       .rb-task-meta {
-        margin: 18px 0;
+        margin: 16px 0;
+        grid-template-columns: auto minmax(0, 1fr);
         gap: 0;
         border-top: 1px solid rgba(16, 63, 54, 0.1);
       }
 
       .rb-task-meta dt,
       .rb-task-meta dd {
-        padding: 11px 0;
+        padding: 12px 0;
         border-bottom: 1px solid rgba(16, 63, 54, 0.08);
       }
 
       .rb-task-meta dt {
-        padding-right: 22px;
+        padding-right: 16px;
         font-size: 13px;
       }
 
@@ -657,7 +683,7 @@ export const TaskCardSurface = styled('article', transient)<{
       .rb-actions {
         border-top: 0;
         padding-top: 4px;
-        gap: 10px 14px;
+        gap: 8px;
       }
     `}
 `
@@ -718,11 +744,11 @@ export const StatusBadge = styled('span', transient)<{ $tone?: BadgeTone }>`
 `
 
 export const QuoteBlock = styled.blockquote`
-  margin: 16px 0 18px;
-  padding: 15px 18px;
+  margin: 16px 0;
+  padding: 16px;
   background: #f1f5e9;
   border: 1px solid rgba(16, 63, 54, 0.1);
-  border-left: 3.5px solid ${({ theme }) => theme.pine};
+  border-left: 4px solid ${({ theme }) => theme.pine};
   border-radius: 0 12px 12px 0;
   color: #19322c;
   font-family: ${({ theme }) => theme.fonts.serif};
@@ -734,10 +760,14 @@ export const QuoteBlock = styled.blockquote`
 export const TaskMeta = styled.dl`
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 7px 14px;
-  margin: 13px 0;
+  gap: 8px 12px;
+  margin: 16px 0;
   font-size: 13px;
   align-items: center;
+
+  @container task (min-width: 540px) {
+    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+  }
 
   dt {
     color: ${({ theme }) => theme.muted};
@@ -760,9 +790,33 @@ export const CardActions = styled.div`
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  padding-top: 10px;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 12px;
   border-top: 1px solid rgba(16, 63, 54, 0.07);
+
+  > .rb-source {
+    min-height: 40px;
+    justify-content: center;
+    font-size: 13px;
+  }
+
+  @container task (min-width: 440px) {
+    > .rb-source { margin-right: auto; }
+  }
+
+  @container task (max-width: 439px) {
+    &:has(> button + button) {
+      > .rb-source { flex-basis: 100%; }
+      > button { flex: 1; }
+    }
+  }
+
+  @container task (max-width: 268px) {
+    > button, > .rb-source {
+      flex: 1 1 100%;
+    }
+  }
 `
 
 export const PendingNote = styled.span`
@@ -775,12 +829,11 @@ export const TrackerFallback = styled.div`
   display: grid;
   gap: 8px;
   margin-top: 16px;
-  padding: 14px;
+  padding: 16px;
   min-width: 0;
   border-radius: 12px;
   background: #f6f9f2;
   border: 1px solid #d1ddd0;
-  animation: ${rbFadeUp} 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 `
 
 export const TrackerFallbackTitle = styled.p`
@@ -801,10 +854,12 @@ const shimmerBase = css`
 export const SkeletonGrid = styled.div`
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  margin-bottom: 18px;
+  gap: 20px;
+  margin-bottom: 20px;
 
-  @media (max-width: 960px) {
+  @container board (max-width: 920px) {
+    gap: 16px;
+    margin-bottom: 16px;
     grid-template-columns: minmax(0, 1fr);
   }
 `
@@ -897,10 +952,12 @@ export type Navigation = {
 
 export function BoardLink({
   path,
+  pill,
   navigation,
   children,
 }: {
   path: string
+  pill?: boolean
   navigation: Navigation
   children: ReactNode
 }) {
@@ -921,10 +978,19 @@ export function BoardLink({
     navigation.navigate(path)
   }
 
+  const href = navigation.hrefFor?.(path) ?? appHref(navigation.basePath, path)
+  if (pill) {
+    return (
+      <ActionPill className="rb-source" href={href} onClick={follow}>
+        {children}
+      </ActionPill>
+    )
+  }
+
   return (
     <StyledBoardLink
       className="rb-link"
-      href={navigation.hrefFor?.(path) ?? appHref(navigation.basePath, path)}
+      href={href}
       onClick={follow}
     >
       {children}
@@ -934,7 +1000,7 @@ export function BoardLink({
 
 export function SourceLink({ source, navigation }: { source: TaskSource; navigation: Navigation }) {
   return (
-    <BoardLink path={sourcePath(source)} navigation={navigation}>
+    <BoardLink pill path={sourcePath(source)} navigation={navigation}>
       К цитате ↗
     </BoardLink>
   )
