@@ -1,9 +1,11 @@
+import { Button, Select, TextArea } from '@replica/ui'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   boardSections,
   columns,
   isIsoDate,
   nextStatus,
+  statusActions,
   todayIsoDate,
   trackerText,
   type BoardServices,
@@ -34,11 +36,9 @@ import {
 } from './store'
 import { BoardEmotionProvider } from './theme'
 import {
-  ActionButton,
   ActorControl,
   ActorLabel,
   ActorLabelText,
-  ActorSelect,
   AssigneeRow,
   AvatarChip,
   BackRow,
@@ -59,7 +59,6 @@ import {
   FilterField,
   FilterLabel,
   FilterMeta,
-  FilterSelect,
   FilterToolbar,
   LaneColumn,
   LaneDot,
@@ -93,7 +92,6 @@ import {
   TaskMeta,
   TrackerFallback,
   TrackerFallbackTitle,
-  TrackerTextarea,
   VisibleChip,
   type BadgeTone,
   type Navigation,
@@ -210,11 +208,13 @@ export function StandaloneBoard({
                 <AvatarChip className="rb-avatar rb-avatar-dark" $variant="dark" aria-hidden="true">
                   {initialFor(actor)}
                 </AvatarChip>
-                <ActorSelect value={actor} onChange={event => selectActor(event.target.value)}>
-                  {actors.map(name => (
-                    <option key={name}>{name}</option>
-                  ))}
-                </ActorSelect>
+                <Select
+                  aria-label="Участник"
+                  size="sm"
+                  value={actor}
+                  onChange={selectActor}
+                  options={actors.map(name => ({ value: name, label: name }))}
+                />
               </ActorControl>
             </ActorLabel>
           </StandaloneHeader>
@@ -345,9 +345,11 @@ function Board({
   const busyTaskId = useBoardSelector(selectBusyTaskId)
   const storeTrackerCopyEnabled = useBoardSelector(selectTrackerCopyEnabled)
   const taskId = detailId(context.route)
+  const { signal } = context
   const [tasks, setTasks] = useState<readonly Task[] | undefined>(context.initialTasks)
   const [readError, setReadError] = useState(false)
   const request = useRef(0)
+  const active = useRef(false)
   const saving = useRef(false)
 
   useEffect(() => {
@@ -355,10 +357,12 @@ function Board({
   }, [dispatch, trackerCopyEnabled])
 
   const reload = useCallback(async () => {
+    if (!active.current || signal?.aborted) return
+
     const requestId = ++request.current
     try {
-      const task = taskId ? await services.getTask(taskId) : undefined
-      const result = taskId ? (task ? [task] : []) : await services.listTasks({})
+      const task = taskId ? await services.getTask(taskId, signal) : undefined
+      const result = taskId ? (task ? [task] : []) : await services.listTasks({}, signal)
       if (request.current === requestId) {
         setTasks(result)
         setReadError(false)
@@ -366,9 +370,12 @@ function Board({
     } catch {
       if (request.current === requestId) setReadError(true)
     }
-  }, [services, taskId])
+  }, [services, signal, taskId])
 
   useEffect(() => {
+    if (signal?.aborted) return
+
+    active.current = true
     void reload()
     const unsubscribe = services.subscribe?.('task', reload)
     const onVisible = () => {
@@ -376,16 +383,24 @@ function Board({
     }
     window.addEventListener('focus', reload)
     document.addEventListener('visibilitychange', onVisible)
-    return () => {
+    function disconnect() {
+      if (!active.current) return
+
+      active.current = false
       request.current++
       unsubscribe?.()
       window.removeEventListener('focus', reload)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [reload, services])
+    signal?.addEventListener('abort', disconnect, { once: true })
+    return () => {
+      signal?.removeEventListener('abort', disconnect)
+      disconnect()
+    }
+  }, [reload, services, signal])
 
   async function update(task: Task, patch: TaskPatch, message: string) {
-    if (saving.current) return
+    if (!active.current || saving.current) return
     saving.current = true
     dispatch(setBusyTaskId(task.id))
     dispatch(clearStatusMessage())
@@ -396,9 +411,9 @@ function Board({
         requestId: newRequestId(),
         patch,
       })
-      dispatch(setStatusMessage({ text: message }))
+      if (active.current) dispatch(setStatusMessage({ text: message }))
     } catch (error) {
-      dispatch(
+      if (active.current) dispatch(
         setStatusMessage({
           text:
             error instanceof Error
@@ -451,14 +466,14 @@ function Board({
       {readError && (
         <FeedbackBanner className="rb-panel rb-feedback" $error={true} role="alert">
           Не удалось загрузить поручения.
-          <ActionButton
+          <Button
             type="button"
             className="rb-button rb-secondary"
-            $variant="secondary"
+            variant="secondary"
             onClick={() => void reload()}
           >
             Повторить
-          </ActionButton>
+          </Button>
         </FeedbackBanner>
       )}
       {!tasks && !readError && <BoardSkeleton />}
@@ -512,23 +527,27 @@ function BoardColumns({
       <FilterToolbar className="rb-filters">
         <FilterField className="rb-filter-field">
           <FilterLabel className="rb-filter-label">Встреча</FilterLabel>
-          <FilterSelect value={meeting} onChange={event => dispatch(setMeetingFilter(event.target.value))}>
-            <option value="">Все встречи</option>
-            {[...meetings].map(([id, title]) => (
-              <option key={id} value={id}>
-                {title}
-              </option>
-            ))}
-          </FilterSelect>
+          <Select
+            aria-label="Встреча"
+            value={meeting}
+            onChange={value => dispatch(setMeetingFilter(value))}
+            options={[
+              { value: '', label: 'Все встречи' },
+              ...[...meetings].map(([value, label]) => ({ value, label })),
+            ]}
+          />
         </FilterField>
         <FilterField className="rb-filter-field">
           <FilterLabel className="rb-filter-label">Исполнитель</FilterLabel>
-          <FilterSelect value={assignee} onChange={event => dispatch(setAssigneeFilter(event.target.value))}>
-            <option value="">Все исполнители</option>
-            {assignees.map(name => (
-              <option key={name}>{name}</option>
-            ))}
-          </FilterSelect>
+          <Select
+            aria-label="Исполнитель"
+            value={assignee}
+            onChange={value => dispatch(setAssigneeFilter(value))}
+            options={[
+              { value: '', label: 'Все исполнители' },
+              ...assignees.map(name => ({ value: name, label: name })),
+            ]}
+          />
         </FilterField>
         <FilterMeta className="rb-filters-meta">
           <VisibleChip className="rb-visible-chip" aria-live="polite">
@@ -539,14 +558,14 @@ function BoardColumns({
       {!visible.length ? (
         <EmptyPanel className="rb-panel rb-empty">
           <p>Поручений с такими фильтрами нет.</p>
-          <ActionButton
+          <Button
             className="rb-button rb-secondary"
-            $variant="secondary"
+            variant="secondary"
             type="button"
             onClick={reset}
           >
             Сбросить фильтры
-          </ActionButton>
+          </Button>
         </EmptyPanel>
       ) : (
         <>
@@ -634,6 +653,7 @@ export function TaskCard({
   const pending = task.assignmentState === 'pending'
   const rejected = task.assignmentState === 'rejected'
   const next = nextStatus[task.status]
+  const action = statusActions[task.status]
   const statusLabel = pending
     ? 'Ожидает принятия'
     : rejected
@@ -724,55 +744,50 @@ export function TaskCard({
       <CardActions className="rb-actions">
         {task.source && <SourceLink source={task.source} navigation={context} />}
         {detail && trackerCopyEnabled && (
-          <ActionButton
+          <Button
             className="rb-button rb-secondary"
-            $variant="secondary"
+            variant="secondary"
             type="button"
             onClick={() => void copyForTracker()}
           >
             {copied ? 'Скопировано' : 'Для трекера'}
-          </ActionButton>
+          </Button>
         )}
         {isAssignee && pending && (
           <>
-            <ActionButton
+            <Button
               className="rb-button"
-              $variant="primary"
+              variant="primary"
               type="button"
               disabled={locked}
               onClick={() => onUpdate({ assignmentState: 'accepted' }, 'Поручение принято')}
             >
               Беру в работу
-            </ActionButton>
-            <ActionButton
+            </Button>
+            <Button
               className="rb-button rb-secondary"
-              $variant="secondary"
+              variant="secondary"
               type="button"
               disabled={locked}
               onClick={() => onUpdate({ assignmentState: 'rejected' }, 'Назначение отклонено')}
             >
               Отклонить
-            </ActionButton>
+            </Button>
           </>
         )}
         {!isAssignee && pending && task.assignee && (
           <PendingNote className="rb-muted rb-pending-note">Подтверждает {task.assignee}</PendingNote>
         )}
         {isAssignee && !pending && !rejected && next && (
-          <ActionButton
+          <Button
             className="rb-button rb-secondary"
-            $variant="secondary"
+            variant="secondary"
             type="button"
             disabled={locked}
-            onClick={() =>
-              onUpdate(
-                { status: next },
-                next === 'done' ? 'Поручение завершено' : 'Поручение в работе',
-              )
-            }
+            onClick={() => onUpdate({ status: next }, action.feedback)}
           >
-            {next === 'done' ? 'Завершить' : 'Начать'}
-          </ActionButton>
+            {action.label}
+          </Button>
         )}
       </CardActions>
       {detail && trackerCopyEnabled && manualCopy && (
@@ -780,10 +795,10 @@ export function TaskCard({
           <TrackerFallbackTitle className="rb-tracker-fallback-title">
             Скопируйте текст для трекера вручную
           </TrackerFallbackTitle>
-          <TrackerTextarea
+          <TextArea
             className="rb-tracker-text"
             readOnly
-            rows={5}
+            minRows={5}
             value={trackerText(task)}
             aria-label="Текст для трекера"
             onFocus={event => event.currentTarget.select()}

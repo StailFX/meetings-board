@@ -121,7 +121,7 @@ export const BrandMarkBar = styled('span', transient)<{ $height: number }>`
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
 `
 
-export const ActorLabel = styled.label`
+export const ActorLabel = styled.div`
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -141,7 +141,14 @@ export const ActorLabelText = styled.span`
   white-space: nowrap;
 `
 
-export const ActorControl = styled.span`
+export const ActorControl = styled.div`
+  & [role="combobox"] {
+    min-height: 36px;
+    background: #1a4b41;
+    border: 1px solid #487368;
+    color: #fff;
+  }
+
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -150,47 +157,6 @@ export const ActorControl = styled.span`
 
   @media (max-width: 480px) {
     gap: 6px;
-  }
-`
-
-export const ActorSelect = styled.select`
-  appearance: none;
-  -webkit-appearance: none;
-  min-height: 36px;
-  max-width: 100%;
-  border: 1px solid #487368;
-  border-radius: 10px;
-  padding: 6px 32px 6px 12px;
-  background: #1a4b41;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.25L6 7.75L9.5 4.25' stroke='%23d8f6a2' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  background-size: 12px 12px;
-  color: #fff;
-  color-scheme: dark;
-  font: 600 14px/1.2 Inter, system-ui, -apple-system, sans-serif;
-  cursor: pointer;
-  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
-
-  &:hover {
-    background-color: #21594d;
-    border-color: #6b9a8e;
-  }
-
-  &:focus-visible {
-    outline: 2px solid transparent;
-    border-color: ${({ theme }) => theme.lime};
-    box-shadow: 0 0 0 3px rgba(216, 246, 162, 0.3);
-  }
-
-  option {
-    background: #123a32;
-    color: #fff;
-  }
-
-  @media (max-width: 480px) {
-    padding: 6px 28px 6px 10px;
-    font-size: 14px;
   }
 `
 
@@ -238,6 +204,10 @@ export const BoardSection = styled('section', transient)<{ $embedded?: boolean }
 
   p {
     margin: 0;
+  }
+
+  & .rb-button:active:not(:disabled) {
+    transform: scale(0.985);
   }
 
   & :is(button, textarea, a):focus-visible {
@@ -334,6 +304,8 @@ export const AssigneeRow = styled.span`
 /* ===== Filter Toolbar ===== */
 
 export const FilterToolbar = styled.div`
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
@@ -352,7 +324,7 @@ export const FilterToolbar = styled.div`
   }
 `
 
-export const FilterField = styled.label`
+export const FilterField = styled.div`
   display: grid;
   flex: 0 1 224px;
   min-width: 0;
@@ -369,43 +341,6 @@ export const FilterLabel = styled.span`
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-`
-
-export const FilterSelect = styled.select`
-  appearance: none;
-  -webkit-appearance: none;
-  width: 100%;
-  min-width: 0;
-  min-height: 40px;
-  border: 1.5px solid ${({ theme }) => theme.lineStrong};
-  border-radius: 10px;
-  padding: 8px 36px 8px 12px;
-  background-color: ${({ theme }) => theme.surfaceSoft};
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14' fill='none'%3E%3Cpath d='M3.25 5.25L7 9L10.75 5.25' stroke='%23103f36' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 11px center;
-  background-size: 14px 14px;
-  color: ${({ theme }) => theme.ink};
-  font: 550 14px/1.3 Inter, system-ui, -apple-system, sans-serif;
-  cursor: pointer;
-  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
-
-  &:hover {
-    background-color: #f3f6ef;
-    border-color: #aebfb5;
-  }
-
-  &:focus,
-  &:focus-visible {
-    outline: 2px solid transparent;
-    background-color: #ffffff;
-    border-color: ${({ theme }) => theme.pine};
-    box-shadow: 0 0 0 3.5px rgba(16, 63, 54, 0.12);
-  }
-
-  @media (max-width: 760px) {
-    font-size: 16px;
-  }
 `
 
 export const FilterMeta = styled.div`
@@ -441,46 +376,6 @@ export const VisibleChip = styled.span`
 `
 
 /* ===== Buttons & Links ===== */
-
-export const ActionButton = styled('button', transient)<{ $variant?: 'primary' | 'secondary' }>`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 38px;
-  border: 1px solid ${({ theme, $variant }) => ($variant === 'secondary' ? '#cad6cd' : theme.pine)};
-  border-radius: 10px;
-  padding: 7px 14px;
-  background: ${({ theme, $variant }) => ($variant === 'secondary' ? '#ffffff' : theme.pine)};
-  color: ${({ theme, $variant }) => ($variant === 'secondary' ? theme.pine : '#fff')};
-  font: 600 13.5px/1.25 Inter, system-ui, -apple-system, sans-serif;
-  cursor: pointer;
-  box-shadow: ${({ $variant }) =>
-    $variant === 'secondary'
-      ? '0 1px 2px rgba(16, 63, 54, 0.04)'
-      : '0 1px 2px rgba(16, 63, 54, 0.14)'};
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease,
-    transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.15s ease;
-
-  &:hover:not(:disabled) {
-    background: ${({ theme, $variant }) => ($variant === 'secondary' ? '#f1f6ee' : theme.pineHover)};
-    border-color: ${({ theme, $variant }) => ($variant === 'secondary' ? '#9cb4a6' : theme.pineHover)};
-    box-shadow: ${({ $variant }) =>
-      $variant === 'secondary'
-        ? '0 2px 6px rgba(16, 63, 54, 0.08)'
-        : '0 3px 10px rgba(16, 63, 54, 0.18)'};
-  }
-
-  &:active:not(:disabled) {
-    transform: scale(0.985);
-  }
-
-  &:disabled {
-    opacity: 0.58;
-    cursor: wait;
-    box-shadow: none;
-  }
-`
 
 export const StyledBoardLink = styled.a`
   color: ${({ theme }) => theme.pine};
@@ -892,30 +787,6 @@ export const TrackerFallbackTitle = styled.p`
   color: ${({ theme }) => theme.pine};
   font-size: 12.5px;
   font-weight: 650;
-`
-
-export const TrackerTextarea = styled.textarea`
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  border: 1.5px solid ${({ theme }) => theme.lineStrong};
-  border-radius: 9px;
-  padding: 10px 12px;
-  background: #ffffff;
-  color: ${({ theme }) => theme.ink};
-  font: 13px/1.5 ${({ theme }) => theme.fonts.mono};
-  resize: vertical;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
-
-  &:focus {
-    outline: 2px solid transparent;
-    border-color: ${({ theme }) => theme.pine};
-    box-shadow: 0 0 0 3.5px rgba(16, 63, 54, 0.12);
-  }
-
-  @media (max-width: 760px) {
-    font-size: 16px;
-  }
 `
 
 /* ===== Shimmer Loading Skeleton ===== */

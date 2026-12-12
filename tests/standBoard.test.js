@@ -145,3 +145,24 @@ test('uses a validated custom apiBaseUrl override and ignores untrusted origins'
     'https://replica.readmepls.ru/api/tasks',
   ])
 })
+
+test('reopening a completed task goes through the API and reads pass the host signal', async () => {
+  const board = createStandBoard(() => 'Олег')
+  const controller = new AbortController()
+  respond({ sessionToken: 'rotated' })
+  respond({ tasks })
+  await board.listTasks({}, controller.signal)
+  expect(fetch.mock.calls[1][1].signal).toBe(controller.signal)
+  const done = { ...tasks[4], status: 'done' }
+  respond({ ...done, status: 'in_progress', revision: done.revision + 1 })
+  const updated = await board.updateTask({
+    taskId: done.id, expectedRevision: done.revision, requestId: 'reopen', patch: { status: 'in_progress' },
+  })
+  expect(updated).toMatchObject({ id: done.id, status: 'in_progress', revision: done.revision + 1 })
+  const [url, init] = fetch.mock.calls[2]
+  expect(url).toBe('https://replica.readmepls.ru/api/tasks/' + encodeURIComponent(done.id))
+  expect(init.method).toBe('POST')
+  expect(JSON.parse(init.body)).toEqual({
+    expectedRevision: done.revision, requestId: 'reopen', actor: 'Олег', patch: { status: 'in_progress' },
+  })
+})
