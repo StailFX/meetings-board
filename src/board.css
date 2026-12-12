@@ -37,7 +37,7 @@
 .rb-button:hover:not(:disabled) { background: #205b4f; }
 .rb-button.rb-secondary:hover:not(:disabled) { background: #eef4ea; }
 .rb-button:disabled { opacity: .6; cursor: wait; }
-.replica-board :is(button, select, a):focus-visible { outline: 3px solid #3779c0; outline-offset: 3px; }
+.replica-board :is(button, select, a, textarea):focus-visible { outline: 3px solid #3779c0; outline-offset: 3px; }
 
 .rb-panel, .rb-column, .rb-card { border: 1px solid var(--rb-line); border-radius: var(--rb-radius); padding: 16px; }
 .rb-panel, .rb-card { background: #fff; }
@@ -58,6 +58,18 @@
 .rb-task-meta dt, .rb-muted { color: var(--rb-muted); }
 .rb-task-meta dd { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; align-items: baseline; }
 .rb-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.rb-copy-result { flex-basis: 100%; color: var(--rb-muted); font-size: 13px; }
+.rb-copy-result textarea {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px;
+  border: 1px solid var(--rb-line);
+  border-radius: 8px;
+  color: var(--rb-ink);
+  font: inherit;
+  resize: vertical;
+}
 .rb-link { color: var(--rb-pine); text-decoration: underline; text-underline-offset: .15em; }
 .rb-link:hover { color: #276f5f; }
 .rb-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }

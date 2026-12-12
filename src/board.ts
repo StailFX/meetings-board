@@ -34,8 +34,8 @@ export type TaskCommand = {
 export type TaskChange = { id: string; revision: number }
 
 export type BoardServices = {
-  listTasks(filters: { meetingId?: string; assignee?: string }): Promise<readonly Task[]>
-  getTask(taskId: string): Promise<Task | null | undefined>
+  listTasks(filters: { meetingId?: string; assignee?: string }, signal?: AbortSignal): Promise<readonly Task[]>
+  getTask(taskId: string, signal?: AbortSignal): Promise<Task | null | undefined>
   updateTask(command: TaskCommand): Promise<unknown>
   subscribe?(entity: 'task', onChange: (change: TaskChange) => void): () => void
 }
@@ -46,7 +46,7 @@ export const columns = [
   { status: 'done', label: 'Готово' },
 ] as const
 
-export const nextStatus: Partial<Record<TaskStatus, TaskStatus>> = { todo: 'in_progress', in_progress: 'done' }
+export const nextStatus: Record<TaskStatus, TaskStatus> = { todo: 'in_progress', in_progress: 'done', done: 'in_progress' }
 
 export function boardSections(tasks: readonly Task[]) {
   const sections: Record<TaskStatus | 'pending' | 'rejected', Task[]> = {

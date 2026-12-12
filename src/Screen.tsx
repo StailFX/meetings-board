@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { boardSections, columns, nextStatus, type BoardServices, type Task, type TaskPatch } from './board'
+import { appHref, boardSections, columns, nextStatus, sourcePath, type BoardServices, type Task, type TaskPatch } from './board'
 import { BoardLink, DueDate, SourceLink, type Navigation } from './ui'
 import styles from './board.css?inline'
 
@@ -7,7 +7,15 @@ export type BoardContext = Navigation & {
   route?: string
   actor?: string
   asOfDate?: string
+  signal?: AbortSignal
   services?: BoardServices
+}
+
+function localCalendarDate() {
+  const now = new Date()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${now.getFullYear()}-${month}-${day}`
 }
 
 export default function Screen({ context }: { context: BoardContext }) {
@@ -32,18 +40,23 @@ function detailId(route: string | undefined) {
 
 function Board({ context, services }: { context: BoardContext; services: BoardServices }) {
   const taskId = detailId(context.route)
+  const { signal } = context
+  const asOfDate = context.asOfDate ?? localCalendarDate()
   const [tasks, setTasks] = useState<readonly Task[]>()
   const [readError, setReadError] = useState(false)
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>()
   const [working, setWorking] = useState(false)
   const request = useRef(0)
+  const active = useRef(false)
   const saving = useRef(false)
 
   const reload = useCallback(async () => {
+    if (!active.current || signal?.aborted) return
+
     const requestId = ++request.current
     try {
-      const task = taskId ? await services.getTask(taskId) : undefined
-      const result = taskId ? (task ? [task] : []) : await services.listTasks({})
+      const task = taskId ? await services.getTask(taskId, signal) : undefined
+      const result = taskId ? (task ? [task] : []) : await services.listTasks({}, signal)
       if (request.current === requestId) {
         setTasks(result)
         setReadError(false)
@@ -51,9 +64,12 @@ function Board({ context, services }: { context: BoardContext; services: BoardSe
     } catch {
       if (request.current === requestId) setReadError(true)
     }
-  }, [services, taskId])
+  }, [services, signal, taskId])
 
   useEffect(() => {
+    if (signal?.aborted) return
+
+    active.current = true
     void reload()
     const unsubscribe = services.subscribe?.('task', reload)
     const onVisible = () => {
@@ -61,16 +77,25 @@ function Board({ context, services }: { context: BoardContext; services: BoardSe
     }
     window.addEventListener('focus', reload)
     document.addEventListener('visibilitychange', onVisible)
-    return () => {
+    function disconnect() {
+      if (!active.current) return
+
+      active.current = false
       request.current++
       unsubscribe?.()
       window.removeEventListener('focus', reload)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [reload, services])
+    signal?.addEventListener('abort', disconnect, { once: true })
+    if (signal?.aborted) disconnect()
+    return () => {
+      signal?.removeEventListener('abort', disconnect)
+      disconnect()
+    }
+  }, [reload, services, signal])
 
   async function update(task: Task, patch: TaskPatch, message: string) {
-    if (saving.current) return
+    if (!active.current || saving.current) return
     saving.current = true
     setWorking(true)
     setFeedback(undefined)
@@ -78,16 +103,16 @@ function Board({ context, services }: { context: BoardContext; services: BoardSe
       await services.updateTask({
         taskId: task.id, expectedRevision: task.revision, requestId: crypto.randomUUID(), patch,
       })
-      setFeedback({ text: message })
+      if (active.current) setFeedback({ text: message })
     } catch (error) {
-      setFeedback({
+      if (active.current) setFeedback({
         text: error instanceof Error ? error.message : 'Не удалось сохранить поручение. Повторите действие.',
         error: true,
       })
     } finally {
       await reload()
       saving.current = false
-      setWorking(false)
+      if (active.current) setWorking(false)
     }
   }
 
@@ -95,6 +120,7 @@ function Board({ context, services }: { context: BoardContext; services: BoardSe
     key={task.id}
     task={task}
     context={context}
+    asOfDate={asOfDate}
     locked={working}
     detail={Boolean(taskId)}
     onUpdate={(patch, message) => void update(task, patch, message)}
@@ -163,9 +189,16 @@ function BoardColumns({ tasks, renderCard }: { tasks: readonly Task[]; renderCar
   </>
 }
 
-function TaskCard({ task, context, detail, locked, onUpdate }: {
+const statusActions = {
+  todo: { label: 'Начать', feedback: 'Поручение в работе' },
+  in_progress: { label: 'Завершить', feedback: 'Поручение завершено' },
+  done: { label: 'Вернуть в работу', feedback: 'Поручение возвращено в работу' },
+}
+
+function TaskCard({ task, context, asOfDate, detail, locked, onUpdate }: {
   task: Task
   context: BoardContext
+  asOfDate: string
   detail: boolean
   locked: boolean
   onUpdate: (patch: TaskPatch, message: string) => void
@@ -174,8 +207,9 @@ function TaskCard({ task, context, detail, locked, onUpdate }: {
   const pending = task.assignmentState === 'pending'
   const rejected = task.assignmentState === 'rejected'
   const next = nextStatus[task.status]
-  const statusLabel = pending ? 'Ожидает принятия' : rejected ? 'Назначение отклонено' : columns.find(column => column.status === task.status)?.label
-  const overdue = !pending && !rejected && task.status !== 'done' && Boolean(task.dueDate && context.asOfDate && task.dueDate < context.asOfDate)
+  const action = statusActions[task.status]
+  const statusLabel = pending ? 'Ожидает принятия' : rejected ? 'Назначение отклонено' : columns.find(column => column.status === task.status)?.label ?? task.status
+  const overdue = !pending && !rejected && task.status !== 'done' && Boolean(task.dueDate && task.dueDate < asOfDate)
 
   return <article className="rb-card">
     <h3>{detail ? task.title : <BoardLink path={`/board/tasks/${encodeURIComponent(task.id)}`} navigation={context}>{task.title}</BoardLink>}</h3>
@@ -193,9 +227,42 @@ function TaskCard({ task, context, detail, locked, onUpdate }: {
         <button className="rb-button rb-secondary" type="button" disabled={locked} onClick={() => onUpdate({ assignmentState: 'rejected' }, 'Назначение отклонено')}>Отклонить</button>
       </>}
       {isAssignee && !pending && !rejected && next && <button className="rb-button rb-secondary" type="button" disabled={locked}
-        onClick={() => onUpdate({ status: next }, next === 'done' ? 'Поручение завершено' : 'Поручение в работе')}>
-        {next === 'done' ? 'Завершить' : 'Начать'}
+        onClick={() => onUpdate({ status: next }, action.feedback)}>
+        {action.label}
       </button>}
+      <TrackerCopy task={task} status={statusLabel} basePath={context.basePath} />
     </div>
   </article>
+}
+
+function TrackerCopy({ task, status, basePath }: { task: Task; status: string; basePath: string }) {
+  const [result, setResult] = useState<'copied' | { text: string }>()
+
+  async function copy() {
+    const lines = [task.title, `Встреча: ${task.meetingTitle ?? task.meetingId}`]
+    if (task.assignee) lines.push(`Исполнитель: ${task.assignee}`)
+    if (task.proposedBy) lines.push(`Предложил: ${task.proposedBy}`)
+    if (task.dueDate) lines.push(`Срок: ${task.dueDate}`)
+    lines.push(`Статус: ${status}`)
+    if (task.source) {
+      const url = new URL(appHref(basePath, sourcePath(task.source)), window.location.href)
+      lines.push(`Источник: ${url.href}`)
+    }
+    const text = lines.join('\n')
+    try {
+      await navigator.clipboard.writeText(text)
+      setResult('copied')
+    } catch {
+      setResult({ text })
+    }
+  }
+
+  return <>
+    <button className="rb-button rb-secondary" type="button" onClick={() => void copy()}>Скопировать для трекера</button>
+    {result === 'copied' && <p className="rb-copy-result" role="status">Текст для трекера скопирован.</p>}
+    {typeof result === 'object' && <label className="rb-copy-result">
+      Текст для трекера
+      <textarea readOnly rows={5} value={result.text} onFocus={event => event.currentTarget.select()} />
+    </label>}
+  </>
 }

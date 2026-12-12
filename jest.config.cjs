@@ -1,3 +1,4 @@
 module.exports = {
-  transform: { '\\.ts$': '<rootDir>/tests/transform-ts.cjs' },
+  transform: { '\\.tsx?$': '<rootDir>/tests/transform-ts.cjs' },
+  moduleNameMapper: { '\\.css\\?inline$': '<rootDir>/tests/style.cjs' },
 }

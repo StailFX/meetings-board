@@ -3,6 +3,12 @@ const ts = require('typescript')
 exports.process = (source, fileName) => ({
   code: ts.transpileModule(source, {
     fileName,
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.ReactJSX,
+      esModuleInterop: true,
+      inlineSourceMap: true,
+    },
   }).outputText,
 })
