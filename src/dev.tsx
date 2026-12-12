@@ -3,7 +3,8 @@ import fixture from '../fixtures/team_board_sample.json'
 import { sourcePath } from './board'
 import { demoBoard } from './demoBoard'
 import { mount } from './entry'
-import styles from './board.css?inline'
+import { BoardEmotionProvider } from './theme'
+import { BoardHeader, BoardSection, Panel, QuoteBlock, StyledBoardLink } from './ui'
 
 const roles = ['Анна', 'Олег', 'Редактор']
 const roleKey = 'replica-board-preview-actor'
@@ -22,14 +23,25 @@ const route = location.pathname
 if (route.startsWith('/sources/')) {
   const segment = fixture.segments.find(item => sourcePath({ meetingId: item.meetingId, segmentId: item.id }) === route)
   const task = fixture.tasks.find(item => item.source.segmentId === segment?.id && item.meetingId === segment.meetingId)
-  createRoot(element).render(<main className="replica-board">
-    <style>{styles}</style>
-    <header className="rb-header"><h1>Реплика встречи</h1></header>
-    <section className="rb-panel">
-      {segment ? <blockquote className="rb-quote">{segment.rawText}</blockquote> : <p>Реплика не найдена.</p>}
-      <a className="rb-link" href={task ? `/board/tasks/${task.id}` : '/board'}>← К поручению</a>
-    </section>
-  </main>)
+  createRoot(element).render(
+    <BoardEmotionProvider>
+      <BoardSection as="main" className="replica-board">
+        <BoardHeader className="rb-header">
+          <h1>Реплика встречи</h1>
+        </BoardHeader>
+        <Panel as="section" className="rb-panel">
+          {segment ? (
+            <QuoteBlock className="rb-quote">{segment.rawText}</QuoteBlock>
+          ) : (
+            <p>Реплика не найдена.</p>
+          )}
+          <StyledBoardLink className="rb-link" href={task ? `/board/tasks/${task.id}` : '/board'}>
+            ← К поручению
+          </StyledBoardLink>
+        </Panel>
+      </BoardSection>
+    </BoardEmotionProvider>,
+  )
 } else {
   mount(element, { basePath: '/', route, actor, asOfDate: fixture.asOfDate, services: demoBoard(actor) })
 }

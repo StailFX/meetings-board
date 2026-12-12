@@ -1,4 +1,5 @@
 import { columns, type BoardServices, type Task, type TaskChange } from './board'
+import { resolveSafeApiBaseUrl } from './brojsRuntime'
 
 const tokenKey = 'replica.session.token.v1'
 const channelName = 'replica-sync-v1'
@@ -44,8 +45,8 @@ class ApiError extends Error {
   constructor(readonly path: string, readonly status: number, message: string) { super(message) }
 }
 
-export function createStandBoard(getActor: () => string): BoardServices<TaskChange | undefined> {
-  const base = apiBase(window.location.hostname)
+export function createStandBoard(getActor: () => string, apiBaseUrl?: string): BoardServices<TaskChange | undefined> {
+  const base = apiBaseUrl ? resolveSafeApiBaseUrl(apiBaseUrl) : apiBase(window.location.hostname)
   let token = readSessionValue(tokenKey)
   let session: Promise<void> | undefined
 

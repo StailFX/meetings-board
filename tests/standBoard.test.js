@@ -127,3 +127,21 @@ test('accepts optional sourceRevisionId in task payloads and rejects non-string 
   respond({ tasks: [{ ...tasks[0], source: { ...tasks[0].source, sourceRevisionId: 123 } }] })
   await expect(board.listTasks({})).rejects.toThrow('Не удалось прочитать поручение.')
 })
+
+test('uses a validated custom apiBaseUrl override and ignores untrusted origins', async () => {
+  const customBoard = createStandBoard(() => 'Анна', '/proxy-api/')
+  respond({ sessionToken: 'ok' })
+  respond({ tasks })
+  expect(await customBoard.listTasks({})).toEqual(tasks)
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/proxy-api/session', '/proxy-api/tasks'])
+
+  fetch.mockClear()
+  const safeFallbackBoard = createStandBoard(() => 'Анна', 'https://evil.example/api')
+  respond({ sessionToken: 'ok' })
+  respond({ tasks })
+  expect(await safeFallbackBoard.listTasks({})).toEqual(tasks)
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+    'https://replica.readmepls.ru/api/session',
+    'https://replica.readmepls.ru/api/tasks',
+  ])
+})
