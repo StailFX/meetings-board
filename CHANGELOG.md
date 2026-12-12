@@ -4,6 +4,21 @@
 
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), проект следует [семантическому версионированию](https://semver.org/lang/ru/).
 
+## [1.2.0] - 2026-12-12
+
+### Добавлено
+
+- Подключена дизайн-система на базе Emotion (`@emotion/react`, `@emotion/styled`, `@emotion/cache`): создан модуль `src/theme.tsx` с палитрой `boardTheme`, изолированным кэшем `createBoardEmotionCache()` с ключом `'rb'` и провайдером `BoardEmotionProvider`.
+- Добавлено управление состоянием доски через Redux Toolkit (`@reduxjs/toolkit`, `react-redux`): созданы `src/store/boardSlice.ts` и `src/store/index.ts` (`createBoardStore`, редьюсеры и селекторы для фильтров встреч и исполнителей, баннера обратной связи, активного сохранения, скопированной задачи и флага `trackerCopyEnabled`).
+- Реализован модуль `src/brojsRuntime.ts` для чтения конфигурации и фича-флагов BroJS (`https://brojs.ru/virtual-module.js`): `resolveBooleanFeature` с поддержкой query-переопределений `?ff_<key>=...`, `resolveSafeApiBaseUrl` с проверкой доверенного origin `https://replica.readmepls.ru` и `loadBrojsRuntime`.
+- Добавлены модульные тесты для `brojsRuntime`, `boardSlice`, провайдера `BoardEmotionProvider` с ключом кэша `'rb'` и скрытия кнопки экспорта «Для трекера» при `trackerCopyEnabled={false}`.
+
+### Изменено
+
+- Полностью перенесена стилизация `src/Screen.tsx`, `src/ui.tsx`, `src/entry.tsx` и `src/dev.tsx` на Emotion (`<Global styles={...} />`, `keyframes` и стилизованные компоненты `@emotion/styled`) без raw-тегов `<style>` и без изменения визуального дизайна версии `1.1.0`.
+- Точка входа `src/entry.tsx` подключает конфигурацию BroJS, флаг `trackerCopy` (в автономном и встроенном режимах), защиту от устаревшего асинхронного монтирования и изолированный Redux store на каждый `mount()` при полном сохранении двойного экспорта (`contractVersion = 1`, `default.default`, `mount`/`unmount`).
+- При `trackerCopyEnabled={false}` кнопка «Для трекера» на карточке деталей поручения скрывается, а переходы статусов, подтверждение и ссылка на исходную цитату продолжают работать в штатном режиме.
+
 ## [1.1.0] - 2026-12-12
 
 ### Изменено
