@@ -4,6 +4,7 @@ import {
   columns,
   isIsoDate,
   nextStatus,
+  statusActions,
   todayIsoDate,
   trackerText,
   type BoardServices,
@@ -345,9 +346,11 @@ function Board({
   const busyTaskId = useBoardSelector(selectBusyTaskId)
   const storeTrackerCopyEnabled = useBoardSelector(selectTrackerCopyEnabled)
   const taskId = detailId(context.route)
+  const { signal } = context
   const [tasks, setTasks] = useState<readonly Task[] | undefined>(context.initialTasks)
   const [readError, setReadError] = useState(false)
   const request = useRef(0)
+  const active = useRef(false)
   const saving = useRef(false)
 
   useEffect(() => {
@@ -355,10 +358,12 @@ function Board({
   }, [dispatch, trackerCopyEnabled])
 
   const reload = useCallback(async () => {
+    if (!active.current || signal?.aborted) return
+
     const requestId = ++request.current
     try {
-      const task = taskId ? await services.getTask(taskId) : undefined
-      const result = taskId ? (task ? [task] : []) : await services.listTasks({})
+      const task = taskId ? await services.getTask(taskId, signal) : undefined
+      const result = taskId ? (task ? [task] : []) : await services.listTasks({}, signal)
       if (request.current === requestId) {
         setTasks(result)
         setReadError(false)
@@ -366,9 +371,12 @@ function Board({
     } catch {
       if (request.current === requestId) setReadError(true)
     }
-  }, [services, taskId])
+  }, [services, signal, taskId])
 
   useEffect(() => {
+    if (signal?.aborted) return
+
+    active.current = true
     void reload()
     const unsubscribe = services.subscribe?.('task', reload)
     const onVisible = () => {
@@ -376,16 +384,24 @@ function Board({
     }
     window.addEventListener('focus', reload)
     document.addEventListener('visibilitychange', onVisible)
-    return () => {
+    function disconnect() {
+      if (!active.current) return
+
+      active.current = false
       request.current++
       unsubscribe?.()
       window.removeEventListener('focus', reload)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [reload, services])
+    signal?.addEventListener('abort', disconnect, { once: true })
+    return () => {
+      signal?.removeEventListener('abort', disconnect)
+      disconnect()
+    }
+  }, [reload, services, signal])
 
   async function update(task: Task, patch: TaskPatch, message: string) {
-    if (saving.current) return
+    if (!active.current || saving.current) return
     saving.current = true
     dispatch(setBusyTaskId(task.id))
     dispatch(clearStatusMessage())
@@ -396,9 +412,9 @@ function Board({
         requestId: newRequestId(),
         patch,
       })
-      dispatch(setStatusMessage({ text: message }))
+      if (active.current) dispatch(setStatusMessage({ text: message }))
     } catch (error) {
-      dispatch(
+      if (active.current) dispatch(
         setStatusMessage({
           text:
             error instanceof Error
@@ -634,6 +650,7 @@ export function TaskCard({
   const pending = task.assignmentState === 'pending'
   const rejected = task.assignmentState === 'rejected'
   const next = nextStatus[task.status]
+  const action = statusActions[task.status]
   const statusLabel = pending
     ? 'Ожидает принятия'
     : rejected
@@ -764,14 +781,9 @@ export function TaskCard({
             $variant="secondary"
             type="button"
             disabled={locked}
-            onClick={() =>
-              onUpdate(
-                { status: next },
-                next === 'done' ? 'Поручение завершено' : 'Поручение в работе',
-              )
-            }
+            onClick={() => onUpdate({ status: next }, action.feedback)}
           >
-            {next === 'done' ? 'Завершить' : 'Начать'}
+            {action.label}
           </ActionButton>
         )}
       </CardActions>

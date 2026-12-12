@@ -61,6 +61,13 @@ test('a different request still checks the current revision', async () => {
     .rejects.toThrow('Поручение уже изменилось')
 })
 
+test('the assigned user can move a completed task back to in progress', async () => {
+  const board = demoBoard('Олег')
+  await expect(board.updateTask({ taskId: 't5', expectedRevision: 1, requestId: 'reopen', patch: { status: 'in_progress' } }))
+    .resolves.toEqual({ revision: 2 })
+  await expect(board.getTask('t5')).resolves.toMatchObject({ status: 'in_progress', revision: 2 })
+})
+
 test.each(['pending', 'rejected'])('a %s assignment rejects a work status change', async state => {
   const board = demoBoard('Анна')
   if (state === 'rejected') await board.updateTask({ ...accept, patch: { assignmentState: 'rejected' } })

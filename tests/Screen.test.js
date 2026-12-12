@@ -1,0 +1,101 @@
+/** @jest-environment jsdom */
+const { createElement, act } = require('react')
+const { fireEvent, render, screen, within } = require('@testing-library/react')
+const Screen = require('../src/Screen').default
+const { tasks: samples } = require('../fixtures/team_board_sample.json')
+
+const pending = { ...samples[0], assignmentState: 'pending', meetingTitle: 'Смета' }
+const inProgress = { ...samples[1], meetingTitle: 'Договор' }
+
+function show(tasks, context = {}, serviceOverrides = {}) {
+  const services = {
+    listTasks: async () => tasks,
+    getTask: async id => tasks.find(task => task.id === id),
+    updateTask: jest.fn(async ({ taskId, patch }) => Object.assign(tasks.find(task => task.id === taskId), patch)),
+    ...serviceOverrides,
+  }
+  render(createElement(Screen, { context: { basePath: '/', actor: 'Анна', services, ...context } }))
+  return services
+}
+
+function card(title) {
+  return within(screen.getByRole('heading', { name: title }).closest('article'))
+}
+
+function lane(label) {
+  return within(document.querySelector(`[aria-label="${label}"]`))
+}
+
+afterEach(() => {
+  jest.useRealTimers()
+  jest.restoreAllMocks()
+  delete navigator.clipboard
+})
+
+test('another assignee cannot see acceptance or work status controls', async () => {
+  show([pending, inProgress], { actor: 'Редактор' })
+  await screen.findByRole('heading', { name: pending.title })
+  expect(card(pending.title).queryByRole('button', { name: /Беру в работу|Отклонить/ })).toBeNull()
+  expect(card(inProgress.title).queryByRole('button', { name: 'Завершить' })).toBeNull()
+})
+
+test('the assignee can respond to a pending card while work status controls stay hidden on pending and rejected cards', async () => {
+  const rejected = { ...samples[2], assignmentState: 'rejected', status: 'in_progress' }
+  show([pending, rejected])
+  await screen.findByRole('heading', { name: rejected.title })
+  expect(card(pending.title).getByRole('button', { name: 'Беру в работу' })).toBeTruthy()
+  expect(card(pending.title).queryByRole('button', { name: 'Начать' })).toBeNull()
+  expect(card(rejected.title).queryByRole('button', { name: /Начать|Завершить|Вернуть в работу/ })).toBeNull()
+})
+
+test('overdue badge compares against the local day when the shell omits the date', async () => {
+  jest.useFakeTimers({ now: new Date(2026, 11, 12, 0, 15), doNotFake: ['queueMicrotask', 'setImmediate', 'nextTick'] })
+  const yesterday = { ...inProgress, dueDate: '2026-12-11' }
+  const today = { ...samples[2], dueDate: '2026-12-12', assignmentState: 'accepted' }
+  show([yesterday, today])
+  await screen.findByRole('heading', { name: yesterday.title })
+  expect(card(yesterday.title).getByText(/Просрочено/)).toBeTruthy()
+  expect(card(today.title).queryByText(/Просрочено/)).toBeNull()
+})
+
+test('an explicit date from the shell takes precedence over the local day', async () => {
+  jest.useFakeTimers({ now: new Date(2026, 11, 12, 0, 15), doNotFake: ['queueMicrotask', 'setImmediate', 'nextTick'] })
+  show([{ ...inProgress, dueDate: '2026-12-11' }], { asOfDate: '2026-12-11' })
+  await screen.findByRole('heading', { name: inProgress.title })
+  expect(screen.queryByText(/Просрочено/)).toBeNull()
+})
+
+test('tracker text remains selectable if copying is blocked', async () => {
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true, value: { writeText: jest.fn().mockRejectedValue(new Error('Clipboard blocked')) },
+  })
+  show([inProgress], { route: `/board/tasks/${inProgress.id}` })
+  fireEvent.click(await screen.findByRole('button', { name: 'Для трекера' }))
+  expect((await screen.findByRole('textbox', { name: 'Текст для трекера' })).value).toContain(inProgress.title)
+})
+
+test('the assigned user can reopen a completed card', async () => {
+  const done = { ...samples[4] }
+  const services = show([done], { actor: 'Олег' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Вернуть в работу' }))
+  expect(await lane('В работе').findByRole('heading', { name: done.title })).toBeTruthy()
+  expect(services.updateTask).toHaveBeenCalledWith(expect.objectContaining({
+    taskId: done.id, expectedRevision: 1, patch: { status: 'in_progress' },
+  }))
+  expect(await screen.findByText('Поручение возвращено в работу')).toBeTruthy()
+})
+
+test('host cancellation disconnects the board and ignores a late read', async () => {
+  const controller = new AbortController()
+  const unsubscribe = jest.fn()
+  let resolve
+  const listTasks = jest.fn(() => new Promise(onResolve => { resolve = onResolve }))
+  show([], { signal: controller.signal }, { listTasks, subscribe: () => unsubscribe })
+  expect(listTasks).toHaveBeenCalledWith({}, controller.signal)
+  controller.abort()
+  window.dispatchEvent(new Event('focus'))
+  await act(async () => resolve([pending]))
+  expect(listTasks).toHaveBeenCalledTimes(1)
+  expect(unsubscribe).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('heading', { name: pending.title })).toBeNull()
+})
