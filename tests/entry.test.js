@@ -74,3 +74,32 @@ test('board.css scopes standalone body reset and styles the Replica sticky heade
   expect(css).toContain('min-height: 36px;')
   expect(css).not.toMatch(/^body\s*\{/m)
 })
+
+test('StandaloneBoard renders 4-bar Replica logo, actor initial avatar, and 3-column loading skeleton with status text', () => {
+  global.window = {
+    location: { hostname: 'ift-1.brojs.ru', hash: '' },
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+  }
+  const html = renderToStaticMarkup(React.createElement(StandaloneBoard))
+  expect(html.match(/rb-mark-bar-\d/g)).toHaveLength(4)
+  expect(html).toContain('class="rb-avatar rb-avatar-dark"')
+  expect(html).toContain('>А<')
+  expect(html).toContain('class="rb-skeleton-grid" role="status"')
+  expect(html).toContain('Загружаем поручения…')
+  expect(html.match(/class="rb-skeleton-col"/g)).toHaveLength(3)
+})
+
+test('board.css defines custom selects, refined lanes/cards, shimmer skeleton, and reduced-motion rules', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'board.css'), 'utf8')
+  expect(css).toContain('appearance: none;')
+  expect(css).toContain('stroke=\'%23103f36\'')
+  expect(css).toContain('linear-gradient(135deg, #0d322b 0%, #134138 100%)')
+  expect(css).toContain('linear-gradient(180deg, #fffaf0 0%, #fcf4e3 100%)')
+  expect(css).toContain('#eef2ea')
+  expect(css).toContain('#f1f5e9')
+  expect(css).toContain('Georgia')
+  expect(css).toContain('scale(0.985)')
+  expect(css).toContain('@keyframes rbFadeUp')
+  expect(css).toContain('@keyframes rbShimmer')
+  expect(css).toContain('@media (prefers-reduced-motion: reduce)')
+})

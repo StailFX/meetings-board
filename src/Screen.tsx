@@ -16,6 +16,11 @@ export type BoardContext = Navigation & {
 const actors = ['Анна', 'Олег', 'Редактор']
 const actorKey = 'replica.shell.actor.v1'
 
+function initialFor(name: string) {
+  const trimmed = name.trim()
+  return trimmed ? Array.from(trimmed)[0].toUpperCase() : '?'
+}
+
 function standaloneRoute() {
   return window.location.hash.slice(1) || '/board'
 }
@@ -60,14 +65,22 @@ export function StandaloneBoard() {
   return <main className="rb-standalone-shell">
     <header className="rb-standalone-bar">
       <a className="rb-standalone-brand" href={homeHref}>
-        <span className="rb-standalone-mark" aria-hidden="true" />
+        <span className="rb-standalone-mark" aria-hidden="true">
+          <span className="rb-mark-bar rb-mark-bar-1" />
+          <span className="rb-mark-bar rb-mark-bar-2" />
+          <span className="rb-mark-bar rb-mark-bar-3" />
+          <span className="rb-mark-bar rb-mark-bar-4" />
+        </span>
         <span>Реплика</span>
       </a>
       <label className="rb-standalone-actor">
-        <span>Участник</span>
-        <select value={actor} onChange={event => selectActor(event.target.value)}>
-          {actors.map(name => <option key={name}>{name}</option>)}
-        </select>
+        <span className="rb-standalone-actor-label">Участник</span>
+        <span className="rb-standalone-actor-control">
+          <span className="rb-avatar rb-avatar-dark" aria-hidden="true">{initialFor(actor)}</span>
+          <select value={actor} onChange={event => selectActor(event.target.value)}>
+            {actors.map(name => <option key={name}>{name}</option>)}
+          </select>
+        </span>
       </label>
     </header>
     <Screen context={{ basePath: '/meetings-board', route, actor, services, hrefFor,
@@ -103,6 +116,31 @@ function detailId(route: string | undefined) {
   } catch {
     return match[1]
   }
+}
+
+function BoardSkeleton() {
+  return <div className="rb-skeleton-grid" role="status" aria-live="polite">
+    <span className="rb-sr-only">Загружаем поручения…</span>
+    {[0, 1, 2].map(col => <div key={col} className="rb-skeleton-col" aria-hidden="true">
+      <div className="rb-skeleton-lane-head">
+        <span className="rb-skeleton-dot" />
+        <span className="rb-skeleton-line rb-skeleton-lane-title" />
+        <span className="rb-skeleton-pill" />
+      </div>
+      {[0, 1].map(card => <div key={card} className="rb-skeleton-card">
+        <span className="rb-skeleton-line rb-skeleton-title" />
+        <span className="rb-skeleton-line rb-skeleton-title-short" />
+        <div className="rb-skeleton-meta">
+          <span className="rb-skeleton-line rb-skeleton-meta-row" />
+          <span className="rb-skeleton-line rb-skeleton-meta-row-short" />
+        </div>
+        <div className="rb-skeleton-footer">
+          <span className="rb-skeleton-chip" />
+          <span className="rb-skeleton-btn" />
+        </div>
+      </div>)}
+    </div>)}
+  </div>
 }
 
 function Board({ context, services }: { context: BoardContext; services: BoardServices<TaskChange | undefined> }) {
@@ -182,7 +220,7 @@ function Board({ context, services }: { context: BoardContext; services: BoardSe
       Не удалось загрузить поручения.
       <button type="button" className="rb-button rb-secondary" onClick={() => void reload()}>Повторить</button>
     </div>}
-    {!tasks && !readError && <p role="status" className="rb-panel">Загружаем поручения…</p>}
+    {!tasks && !readError && <BoardSkeleton />}
     {tasks && (taskId
       ? tasks.length > 0 ? taskCard(tasks[0]) : <p className="rb-panel">Поручение не найдено.</p>
       : <BoardColumns tasks={tasks} renderCard={taskCard} />)}
@@ -206,32 +244,53 @@ function BoardColumns({ tasks, renderCard }: { tasks: readonly Task[]; renderCar
 
   return <>
     <div className="rb-filters">
-      <label>Встреча<select value={meeting} onChange={event => setMeeting(event.target.value)}>
-        <option value="">Все встречи</option>
-        {[...meetings].map(([id, title]) => <option key={id} value={id}>{title}</option>)}
-      </select></label>
-      <label>Исполнитель<select value={assignee} onChange={event => setAssignee(event.target.value)}>
-        <option value="">Все исполнители</option>
-        {assignees.map(name => <option key={name}>{name}</option>)}
-      </select></label>
+      <label className="rb-filter-field">
+        <span className="rb-filter-label">Встреча</span>
+        <select value={meeting} onChange={event => setMeeting(event.target.value)}>
+          <option value="">Все встречи</option>
+          {[...meetings].map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+        </select>
+      </label>
+      <label className="rb-filter-field">
+        <span className="rb-filter-label">Исполнитель</span>
+        <select value={assignee} onChange={event => setAssignee(event.target.value)}>
+          <option value="">Все исполнители</option>
+          {assignees.map(name => <option key={name}>{name}</option>)}
+        </select>
+      </label>
+      <div className="rb-filters-meta">
+        <span className="rb-visible-chip" aria-live="polite">Показано: <strong>{visible.length}</strong></span>
+      </div>
     </div>
-    {!visible.length ? <div className="rb-panel">
+    {!visible.length ? <div className="rb-panel rb-empty">
       <p>Поручений с такими фильтрами нет.</p>
       <button className="rb-button rb-secondary" type="button" onClick={reset}>Сбросить фильтры</button>
     </div> : <>
       <section className="rb-panel rb-pending" aria-label="Ожидают ответа">
-        <h2>Ожидают ответа <span className="rb-count">{sections.pending.length}</span></h2>
+        <h2 className="rb-section-title">
+          <span className="rb-lane-dot rb-lane-dot-pending" aria-hidden="true" />
+          <span>Ожидают ответа</span>
+          <span className="rb-count">{sections.pending.length}</span>
+        </h2>
         {sections.pending.length ? <div className="rb-pending-cards">{sections.pending.map(renderCard)}</div>
           : <p className="rb-muted">Сейчас нет запросов на подтверждение.</p>}
       </section>
       <div className="rb-columns">
-        {columns.map(({ status, label }) => <section key={status} className="rb-column" aria-label={label}>
-          <h2>{label} <span className="rb-count">{sections[status].length}</span></h2>
-          {sections[status].length ? sections[status].map(renderCard) : <p className="rb-muted">Нет поручений</p>}
+        {columns.map(({ status, label }) => <section key={status} className={`rb-column rb-column-${status}`} data-status={status} aria-label={label}>
+          <h2 className="rb-section-title">
+            <span className={`rb-lane-dot rb-lane-dot-${status}`} aria-hidden="true" />
+            <span>{label}</span>
+            <span className="rb-count">{sections[status].length}</span>
+          </h2>
+          {sections[status].length ? sections[status].map(renderCard) : <p className="rb-muted rb-column-empty">Нет поручений</p>}
         </section>)}
       </div>
-      {sections.rejected.length > 0 && <section className="rb-panel" aria-label="Отклонённые назначения">
-        <h2>Отклонённые назначения</h2>
+      {sections.rejected.length > 0 && <section className="rb-panel rb-rejected" aria-label="Отклонённые назначения">
+        <h2 className="rb-section-title">
+          <span className="rb-lane-dot rb-lane-dot-rejected" aria-hidden="true" />
+          <span>Отклонённые назначения</span>
+          <span className="rb-count">{sections.rejected.length}</span>
+        </h2>
         <div className="rb-pending-cards">{sections.rejected.map(renderCard)}</div>
       </section>}
     </>}
@@ -276,14 +335,31 @@ function TaskCard({ task, context, detail, locked, onUpdate }: {
     }
   }
 
-  return <article className="rb-card">
-    <h3>{detail ? task.title : <BoardLink path={`/board/tasks/${encodeURIComponent(task.id)}`} navigation={context}>{task.title}</BoardLink>}</h3>
-    {(pending || rejected || detail) && <span className={`rb-badge ${pending ? 'rb-badge-pending' : ''}`}>{statusLabel}</span>}
+  const badgeTone = pending ? 'rb-badge-pending' : rejected ? 'rb-badge-rejected' : `rb-badge-${task.status}`
+
+  return <article className={`rb-card${detail ? ' rb-card-detail' : ''}${pending ? ' rb-card-pending' : ''}${rejected ? ' rb-card-rejected' : ''}`}>
+    <div className="rb-card-head">
+      <h3>{detail ? task.title : <BoardLink path={`/board/tasks/${encodeURIComponent(task.id)}`} navigation={context}>{task.title}</BoardLink>}</h3>
+      {(pending || rejected || detail) && <span className={`rb-badge ${badgeTone}`}>{statusLabel}</span>}
+    </div>
     {detail && task.quote && <blockquote className="rb-quote">«{task.quote}»</blockquote>}
     <dl className="rb-task-meta">
       <dt>Встреча</dt><dd>{task.meetingTitle ?? task.meetingId}</dd>
-      <dt>Исполнитель</dt><dd>{task.assignee ?? 'Не назначен'}</dd>
-      {task.proposedBy && <><dt>Предложил</dt><dd>{task.proposedBy}</dd></>}
+      <dt>Исполнитель</dt>
+      <dd>
+        {task.assignee
+          ? <span className="rb-assignee">
+            <span className="rb-avatar" aria-hidden="true">{initialFor(task.assignee)}</span>
+            <span>{task.assignee}</span>
+          </span>
+          : <span className="rb-muted">Не назначен</span>}
+      </dd>
+      {task.proposedBy && <><dt>Предложил</dt><dd>
+        <span className="rb-assignee">
+          <span className="rb-avatar rb-avatar-subtle" aria-hidden="true">{initialFor(task.proposedBy)}</span>
+          <span>{task.proposedBy}</span>
+        </span>
+      </dd></>}
       <dt>Срок</dt><dd><DueDate value={task.dueDate} overdue={overdue} /></dd>
     </dl>
     <div className="rb-actions">
@@ -295,14 +371,14 @@ function TaskCard({ task, context, detail, locked, onUpdate }: {
         <button className="rb-button" type="button" disabled={locked} onClick={() => onUpdate({ assignmentState: 'accepted' }, 'Поручение принято')}>Беру в работу</button>
         <button className="rb-button rb-secondary" type="button" disabled={locked} onClick={() => onUpdate({ assignmentState: 'rejected' }, 'Назначение отклонено')}>Отклонить</button>
       </>}
-      {!isAssignee && pending && task.assignee && <span className="rb-muted">Подтверждает {task.assignee}</span>}
+      {!isAssignee && pending && task.assignee && <span className="rb-muted rb-pending-note">Подтверждает {task.assignee}</span>}
       {isAssignee && !pending && !rejected && next && <button className="rb-button rb-secondary" type="button" disabled={locked}
         onClick={() => onUpdate({ status: next }, next === 'done' ? 'Поручение завершено' : 'Поручение в работе')}>
         {next === 'done' ? 'Завершить' : 'Начать'}
       </button>}
     </div>
     {detail && manualCopy && <div className="rb-tracker-fallback">
-      <p className="rb-muted">Скопируйте текст для трекера вручную</p>
+      <p className="rb-tracker-fallback-title">Скопируйте текст для трекера вручную</p>
       <textarea
         className="rb-tracker-text"
         readOnly
