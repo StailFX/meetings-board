@@ -43,26 +43,9 @@ declare module '@emotion/react' {
   export interface Theme extends BoardTheme {}
 }
 
-export const rbFadeUp = keyframes`
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-`
-
-export const rbSlideIn = keyframes`
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+export const rbFadeIn = keyframes`
+  from { opacity: 0.8; }
+  to { opacity: 1; }
 `
 
 export const rbShimmer = keyframes`
@@ -105,7 +88,6 @@ export const boardGlobalStyles = css`
       scroll-behavior: auto !important;
     }
 
-    .rb-card:not(.rb-card-detail):hover,
     .rb-button:active:not(:disabled),
     .rb-back .rb-link:hover {
       transform: none !important;
