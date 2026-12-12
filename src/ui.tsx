@@ -9,6 +9,27 @@ const transient = {
   shouldForwardProp: (prop: string) => !prop.startsWith('$'),
 }
 
+const iconPaths = {
+  inbox: 'M3 13 6 5h12l3 8v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM3 13h5l2 3h4l2-3h5',
+  check: 'm4 12 5 5L20 6',
+  decline: 'M6 6l12 12M6 18 18 6',
+  reset: 'M4 10a8 8 0 1 1 2 8M4 4v6h6',
+  start: 'M4 12h16m-7-7 7 7-7 7',
+  quote: 'M4 6h6v6l-4 6H4l2-6H4zM14 6h6v6l-4 6h-2l2-6h-2z',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+}
+
+export function BoardIcon({ name }: { name: keyof typeof iconPaths }) {
+  return (
+    <svg
+      width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+    >
+      <path d={iconPaths[name]} />
+    </svg>
+  )
+}
+
 export type LaneTone = 'pending' | 'todo' | 'in_progress' | 'done' | 'rejected'
 export type BadgeTone = LaneTone | 'overdue'
 
@@ -209,7 +230,7 @@ export const BoardSection = styled('section', transient)<{ $embedded?: boolean }
     margin: 0;
   }
 
-  & .rb-button:active:not(:disabled) {
+  & .rb-button:active:not(:disabled, [aria-disabled='true']) {
     transform: scale(0.985);
   }
 
@@ -316,7 +337,7 @@ export const FilterToolbar = styled.div`
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 280px)) auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
   align-items: end;
   gap: 16px;
   margin-bottom: 20px;
@@ -327,7 +348,7 @@ export const FilterToolbar = styled.div`
   box-shadow: ${({ theme }) => theme.shadows.sm};
   animation: ${rbFadeIn} 220ms ease-out;
 
-  @container board (max-width: 600px) {
+  @container board (max-width: 800px) {
     padding: 16px;
     gap: 12px;
     margin-bottom: 16px;
@@ -355,11 +376,24 @@ export const FilterLabel = styled.span`
 export const FilterMeta = styled.div`
   display: inline-flex;
   align-items: center;
-  justify-self: end;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
   min-height: 40px;
 
-  @container board (max-width: 600px) {
-    justify-self: start;
+  .rb-button {
+    min-height: 40px;
+    padding-inline: 8px;
+  }
+  .rb-button[aria-disabled='true'] {
+    color: ${({ theme }) => theme.muted};
+    background: transparent;
+    border-color: transparent;
+  }
+
+  @container board (max-width: 800px) {
+    grid-column: 1 / -1;
+    justify-content: space-between;
     min-height: 0;
   }
 `
@@ -368,11 +402,8 @@ export const VisibleChip = styled.span`
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: #eff4eb;
-  border: 1px solid rgba(16, 63, 54, 0.09);
-  color: ${({ theme }) => theme.inkSoft};
+  padding: 4px;
+  color: ${({ theme }) => theme.muted};
   font-size: 13px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -479,11 +510,8 @@ export const SectionTitle = styled.h2`
   overflow-wrap: anywhere;
 `
 
-const laneDotStyles: Record<LaneTone, ReturnType<typeof css>> = {
-  pending: css`
-    background: #d4891a;
-    box-shadow: 0 0 0 3.5px rgba(212, 137, 26, 0.2);
-  `,
+type ColumnTone = Exclude<LaneTone, 'pending'>
+const laneDotStyles: Record<ColumnTone, ReturnType<typeof css>> = {
   todo: css`
     background: #4e7a7d;
     box-shadow: 0 0 0 3.5px rgba(78, 122, 125, 0.17);
@@ -502,7 +530,7 @@ const laneDotStyles: Record<LaneTone, ReturnType<typeof css>> = {
   `,
 }
 
-export const LaneDot = styled('span', transient)<{ $tone: LaneTone }>`
+export const LaneDot = styled('span', transient)<{ $tone: ColumnTone }>`
   width: 9px;
   height: 9px;
   flex: 0 0 auto;
@@ -528,18 +556,56 @@ export const CountBadge = styled.span`
 
 export const PendingDeck = styled.section`
   ${panelBase}
-  border: 1px solid #e8d2a1;
-  background: linear-gradient(180deg, #fffaf0 0%, #fcf4e3 100%);
-  box-shadow: 0 3px 16px rgba(185, 134, 42, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  padding: 16px;
+  border: 1px solid #cfdfd4;
+  background: #e5f1e7;
 
   .rb-section-title {
-    color: #5b3b09;
+    color: ${({ theme }) => theme.pine};
+    letter-spacing: -0.02em;
+  }
+
+  .rb-inbox {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    flex: none;
+    color: ${({ theme }) => theme.lime};
+    background: ${({ theme }) => theme.pine};
+    border-radius: 10px;
+
+    svg { width: 20px; height: 20px; }
   }
 
   .rb-count {
-    background: #f5dfae;
-    border-color: rgba(154, 103, 18, 0.18);
-    color: #6b4308;
+    margin-left: 0;
+    background: ${({ theme }) => theme.surface};
+  }
+
+  .rb-pending-cards { grid-template-columns: minmax(0, 1fr); }
+
+  @container board (min-width: 980px) {
+    .rb-card-pending {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) fit-content(44%);
+      column-gap: 24px;
+      align-items: center;
+    }
+    .rb-task-meta { margin: 12px 0 0; }
+    .rb-pending-note { flex: 1 1 0; min-width: 120px; }
+    .rb-actions {
+      grid-column: 2;
+      grid-row: 1 / 3;
+      padding-top: 0;
+      border-top: 0;
+      margin-top: 0;
+    }
+  }
+
+  @container board (max-width: 350px) {
+    .rb-section-title { font-size: 17px; }
+    .rb-inbox { width: 28px; height: 28px; }
   }
 `
 
@@ -621,7 +687,7 @@ export const TaskCardSurface = styled('article', transient)<{
   max-width: ${({ $detail }) => ($detail ? '780px' : 'none')};
   background: ${({ theme }) => theme.surface};
   border: 1px solid
-    ${({ $pending }) => ($pending ? 'rgba(212, 165, 83, 0.42)' : 'rgba(16, 63, 54, 0.1)')};
+    ${({ $pending }) => ($pending ? '#c8ddd0' : 'rgba(16, 63, 54, 0.1)')};
   border-radius: ${({ $detail }) => ($detail ? '16px' : '13px')};
   box-shadow: ${({ theme, $detail }) => ($detail ? theme.shadows.detail : theme.shadows.card)};
   opacity: ${({ $rejected }) => ($rejected ? 0.92 : 1)};
@@ -634,6 +700,7 @@ export const TaskCardSurface = styled('article', transient)<{
   }
 
   h3 .rb-link {
+    font: inherit;
     color: ${({ theme }) => theme.ink};
     text-decoration: none;
     background-image: linear-gradient(currentColor, currentColor);
@@ -715,8 +782,8 @@ const badgeToneStyles: Record<BadgeTone, ReturnType<typeof css>> = {
     color: #1f5c3e;
   `,
   pending: css`
-    background: #ffefd2;
-    color: #7c4f0d;
+    background: #e5f1e7;
+    color: #103f36;
   `,
   rejected: css`
     background: #f2eae8;
@@ -795,27 +862,32 @@ export const CardActions = styled.div`
   padding-top: 12px;
   border-top: 1px solid rgba(16, 63, 54, 0.07);
 
-  > .rb-source {
+  &:empty { display: none; }
+
+  > .rb-button, > .rb-source {
+    gap: 6px;
     min-height: 40px;
+    padding: 8px 12px;
+    border-radius: 10px;
     justify-content: center;
     font-size: 13px;
+    white-space: normal;
+    text-align: center;
+    svg { flex: none; display: block; }
   }
 
   @container task (min-width: 440px) {
-    > .rb-source { margin-right: auto; }
+    > .rb-source:not(:first-child) { margin-left: auto; }
   }
 
   @container task (max-width: 439px) {
-    &:has(> button + button) {
-      > .rb-source { flex-basis: 100%; }
-      > button { flex: 1; }
-    }
+    > .rb-button, > .rb-source { flex: 1 1 auto; }
+    > .rb-pending-note { flex-basis: 100%; }
+    &:has(> button + button) > .rb-source:last-child { flex-basis: 100%; }
   }
 
-  @container task (max-width: 268px) {
-    > button, > .rb-source {
-      flex: 1 1 100%;
-    }
+  @container task (max-width: 232px) {
+    > .rb-button, > .rb-source { flex-basis: 100%; }
   }
 `
 
@@ -981,7 +1053,7 @@ export function BoardLink({
   const href = navigation.hrefFor?.(path) ?? appHref(navigation.basePath, path)
   if (pill) {
     return (
-      <ActionPill className="rb-source" href={href} onClick={follow}>
+      <ActionPill className="rb-source" leading={<BoardIcon name="quote" />} href={href} onClick={follow}>
         {children}
       </ActionPill>
     )
@@ -1001,7 +1073,7 @@ export function BoardLink({
 export function SourceLink({ source, navigation }: { source: TaskSource; navigation: Navigation }) {
   return (
     <BoardLink pill path={sourcePath(source)} navigation={navigation}>
-      К цитате ↗
+      К цитате
     </BoardLink>
   )
 }
