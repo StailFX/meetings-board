@@ -1,0 +1,90 @@
+const { IDBFactory } = require('fake-indexeddb')
+
+const accept = {
+  taskId: 't1', expectedRevision: 1, requestId: 'accept-t1', patch: { assignmentState: 'accepted' },
+}
+
+let demoBoard
+
+beforeEach(() => {
+  global.indexedDB = new IDBFactory()
+  jest.resetModules()
+  demoBoard = require('../src/demoBoard').demoBoard
+})
+
+const channelDescriptor = Object.getOwnPropertyDescriptor(global, 'BroadcastChannel')
+beforeAll(() => {
+  Object.defineProperty(global, 'BroadcastChannel', { configurable: true, value: undefined })
+})
+afterAll(() => {
+  delete global.indexedDB
+  if (channelDescriptor) Object.defineProperty(global, 'BroadcastChannel', channelDescriptor)
+  else delete global.BroadcastChannel
+})
+
+test('concurrent retries return the same revision and update the task once', async () => {
+  const first = demoBoard('Анна')
+  const second = demoBoard('Анна')
+  await expect(Promise.all([first.updateTask(accept), second.updateTask(accept)]))
+    .resolves.toEqual([{ revision: 2 }, { revision: 2 }])
+  await expect(first.getTask('t1')).resolves.toMatchObject({ revision: 2, assignmentState: 'accepted' })
+})
+
+test('a retry after reopening the adapter returns the original revision after later changes', async () => {
+  const first = demoBoard('Анна')
+  await first.updateTask(accept)
+  await first.updateTask({ taskId: 't1', expectedRevision: 2, requestId: 'start-t1', patch: { status: 'in_progress' } })
+
+  jest.resetModules()
+  const reopened = require('../src/demoBoard').demoBoard('Анна')
+  await expect(reopened.updateTask(accept)).resolves.toEqual({ revision: 2 })
+  await expect(reopened.getTask('t1')).resolves.toMatchObject({ revision: 3, status: 'in_progress' })
+})
+
+test('reusing a request ID for a different action conflicts without changing the task', async () => {
+  const board = demoBoard('Анна')
+  await board.updateTask(accept)
+  await expect(board.updateTask({ ...accept, expectedRevision: 2, patch: { status: 'in_progress' } }))
+    .rejects.toThrow('Идентификатор запроса уже использован для другой команды')
+  await expect(board.getTask('t1')).resolves.toMatchObject({ revision: 2, status: 'todo' })
+})
+
+test('another actor cannot replay a successful command', async () => {
+  await demoBoard('Анна').updateTask(accept)
+  await expect(demoBoard('Олег').updateTask(accept)).rejects.toThrow()
+})
+
+test('a different request still checks the current revision', async () => {
+  const board = demoBoard('Анна')
+  await board.updateTask(accept)
+  await expect(board.updateTask({ ...accept, requestId: 'another-request' }))
+    .rejects.toThrow('Поручение уже изменилось')
+})
+
+test.each(['pending', 'rejected'])('a %s assignment rejects a work status change', async state => {
+  const board = demoBoard('Анна')
+  if (state === 'rejected') await board.updateTask({ ...accept, patch: { assignmentState: 'rejected' } })
+  const expectedRevision = state === 'pending' ? 1 : 2
+  await expect(board.updateTask({ taskId: 't1', expectedRevision, requestId: 'start', patch: { status: 'in_progress' } }))
+    .rejects.toThrow('Этот переход недоступен')
+  await expect(board.getTask('t1')).resolves.toMatchObject({ revision: expectedRevision, status: 'todo', assignmentState: state })
+})
+
+test('upgrading a v1 preview retains saved tasks and allows writes with receipts', async () => {
+  const task = { id: 'existing', title: 'Сохранённое поручение', meetingId: 'm1', assignee: 'Анна', status: 'in_progress', revision: 4 }
+  await new Promise((resolve, reject) => {
+    const request = indexedDB.open('replica-board-preview', 1)
+    request.onupgradeneeded = () => request.result.createObjectStore('tasks', { keyPath: 'id' }).add(task)
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      request.result.close()
+      resolve()
+    }
+  })
+
+  const board = demoBoard('Анна')
+  await expect(board.listTasks({})).resolves.toEqual([task])
+  const command = { taskId: 'existing', expectedRevision: 4, requestId: 'finish-existing', patch: { status: 'done' } }
+  await expect(board.updateTask(command)).resolves.toEqual({ revision: 5 })
+  await expect(board.updateTask(command)).resolves.toEqual({ revision: 5 })
+})
