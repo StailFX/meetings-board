@@ -48,6 +48,37 @@ test('the assignee can respond to a pending card while work status controls stay
   expect(card(rejected.title).queryByRole('button', { name: /Начать|Завершить|Вернуть в работу/ })).toBeNull()
 })
 
+test('pending actions precede the quote, with one queue count and an accessible source link', async () => {
+  const navigate = jest.fn()
+  show([pending], { navigate, basePath: '/les' })
+  const queue = await screen.findByRole('region', { name: 'Ожидают ответа' })
+  expect(within(queue).getByRole('heading', { name: 'Ожидают ответа 1' })).toBeTruthy()
+  expect(within(queue).queryByText('Ожидает принятия')).toBeNull()
+  const actions = card(pending.title)
+  const quote = actions.getByRole('link', { name: 'К цитате' })
+  const [accept, reject] = actions.getAllByRole('button')
+  expect(accept.textContent).toBe('Беру в работу')
+  expect(reject.textContent).toBe('Отклонить')
+  expect(reject.compareDocumentPosition(quote) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(quote.getAttribute('href')).toBe('/les/sources/m1/segments/t1-s')
+  fireEvent.click(quote)
+  expect(navigate).toHaveBeenCalledWith('/sources/m1/segments/t1-s')
+})
+
+test('resetting active filters restores all cards even when some cards were still visible', async () => {
+  show([pending, inProgress])
+  const reset = await screen.findByRole('button', { name: 'Сбросить фильтры' })
+  expect(reset.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(screen.getByRole('combobox', { name: 'Встреча' }))
+  fireEvent.click(screen.getByRole('option', { name: 'Смета' }))
+  expect(screen.queryByRole('heading', { name: inProgress.title })).toBeNull()
+  expect(reset.hasAttribute('aria-disabled')).toBe(false)
+  fireEvent.click(reset)
+  expect(reset.getAttribute('aria-disabled')).toBe('true')
+  expect(screen.getByRole('heading', { name: inProgress.title })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: pending.title })).toBeTruthy()
+})
+
 test('overdue badge compares against the local day when the shell omits the date', async () => {
   jest.useFakeTimers({ now: new Date(2026, 11, 12, 0, 15), doNotFake: ['queueMicrotask', 'setImmediate', 'nextTick'] })
   const yesterday = { ...inProgress, dueDate: '2026-12-11' }
