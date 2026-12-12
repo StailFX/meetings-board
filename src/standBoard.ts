@@ -50,12 +50,12 @@ export function createStandBoard(getActor: () => string, apiBaseUrl?: string): B
   let token = readSessionValue(tokenKey)
   let session: Promise<void> | undefined
 
-  async function request(path: string, body?: object): Promise<unknown> {
+  async function request(path: string, body?: object, signal?: AbortSignal): Promise<unknown> {
     const headers = new Headers()
     if (token) headers.set('X-Replica-Session', token)
     if (body) headers.set('Content-Type', 'application/json')
     const response = await fetch(base + path, {
-      method: body ? 'POST' : 'GET', headers, credentials: 'include', cache: 'no-store', body: JSON.stringify(body),
+      method: body ? 'POST' : 'GET', headers, credentials: 'include', cache: 'no-store', body: JSON.stringify(body), signal,
     })
     const payload: unknown = await response.json().catch(() => null)
     if (!response.ok) {
@@ -79,11 +79,11 @@ export function createStandBoard(getActor: () => string, apiBaseUrl?: string): B
     return session
   }
 
-  async function taskRequest(path: string, body?: object) {
+  async function taskRequest(path: string, body?: object, signal?: AbortSignal) {
     const activeSession = ensureSession()
     await activeSession
     try {
-      return await request(path, body)
+      return await request(path, body, signal)
     } catch (error) {
       if (!(error instanceof ApiError) || error.status !== 401) throw error
       if (session === activeSession) {
@@ -92,7 +92,7 @@ export function createStandBoard(getActor: () => string, apiBaseUrl?: string): B
         removeSessionValue(tokenKey)
       }
       await ensureSession()
-      return request(path, body)
+      return request(path, body, signal)
     }
   }
 
@@ -102,15 +102,15 @@ export function createStandBoard(getActor: () => string, apiBaseUrl?: string): B
   }
 
   return {
-    async listTasks({ meetingId, assignee }) {
-      const payload = await taskRequest('/tasks')
+    async listTasks({ meetingId, assignee }, signal) {
+      const payload = await taskRequest('/tasks', undefined, signal)
       if (!record(payload) || !Array.isArray(payload.tasks)) throw new Error('Не удалось прочитать список поручений.')
       return payload.tasks.map(requireTask).filter(task =>
         (!meetingId || task.meetingId === meetingId) && (!assignee || task.assignee === assignee))
     },
-    async getTask(id) {
+    async getTask(id, signal) {
       const path = '/tasks/' + encodeURIComponent(id)
-      try { return requireTask(await taskRequest(path)) }
+      try { return requireTask(await taskRequest(path, undefined, signal)) }
       catch (error) {
         if (error instanceof ApiError && error.path === path && error.status === 404) return null
         throw error
