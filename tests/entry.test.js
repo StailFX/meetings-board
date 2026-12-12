@@ -183,7 +183,7 @@ test('StandaloneBoard renders 4-bar Replica logo, actor initial avatar, and 3-co
   expect(markupWithoutStyles.match(/class="rb-skeleton-col [^"]+"/g)).toHaveLength(3)
 })
 
-test('Screen renders styled filters, warm amber deck, Kanban lanes, and editorial quote via Emotion', () => {
+test('Screen renders styled filters, mint response queue, Kanban lanes, and editorial quote via Emotion', () => {
   const boardHtml = renderToStaticMarkup(React.createElement(Screen, {
     context: {
       basePath: '/',
@@ -198,7 +198,8 @@ test('Screen renders styled filters, warm amber deck, Kanban lanes, and editoria
   expect(boardHtml).toContain('aria-label="Встреча"')
   expect(boardHtml).toContain('aria-label="Исполнитель"')
   expect(boardHtml.match(/d="M4 6l4 4 4-4" stroke="currentColor"/g)).toHaveLength(2)
-  expect(boardHtml).toContain('linear-gradient(180deg, #fffaf0 0%, #fcf4e3 100%)')
+  expect(boardHtml).toContain('#e5f1e7')
+  expect(boardHtml).not.toContain('#f5dfae')
   expect(boardHtml).toContain('#eef2ea')
   expect(boardHtml).toContain('Показано:')
 
@@ -216,7 +217,7 @@ test('Screen renders styled filters, warm amber deck, Kanban lanes, and editoria
   expect(detailHtml).toContain('Georgia')
   expect(detailHtml).toContain('scale(0.985)')
   expect(detailHtml).toContain('Для трекера')
-  expect(detailHtml).toContain('К цитате ↗')
+  expect(detailHtml).toMatch(/href="\/sources\/m1\/segments\/t1-s"[^>]*>.*?<span>К цитате<\/span><\/a>/)
   expect(detailHtml).toContain('Начать')
 })
 
@@ -234,7 +235,7 @@ test('Screen hides the tracker copy button when trackerCopyEnabled is false whil
     React.createElement(Screen, { context: detailContext, trackerCopyEnabled: false }),
   )
   expect(disabledViaProp).not.toContain('Для трекера')
-  expect(disabledViaProp).toContain('К цитате ↗')
+  expect(disabledViaProp).toMatch(/href="\/sources\/m1\/segments\/t1-s"[^>]*>.*?<span>К цитате<\/span><\/a>/)
   expect(disabledViaProp).toContain('Беру в работу')
   expect(disabledViaProp).toContain('Отклонить')
 
@@ -244,6 +245,6 @@ test('Screen hides the tracker copy button when trackerCopyEnabled is false whil
     }),
   )
   expect(disabledViaFlags).not.toContain('Для трекера')
-  expect(disabledViaFlags).toContain('К цитате ↗')
+  expect(disabledViaFlags).toMatch(/href="\/sources\/m1\/segments\/t1-s"[^>]*>.*?<span>К цитате<\/span><\/a>/)
   expect(disabledViaFlags).toContain('Беру в работу')
 })

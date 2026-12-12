@@ -43,6 +43,7 @@ import {
   AvatarChip,
   BackRow,
   BoardHeader,
+  BoardIcon,
   BoardLink,
   BoardSection,
   BrandMark,
@@ -523,10 +524,6 @@ function BoardColumns({
     )
   }
 
-  function reset() {
-    dispatch(resetFilters())
-  }
-
   return (
     <>
       <FilterToolbar className="rb-filters">
@@ -555,6 +552,18 @@ function BoardColumns({
           />
         </FilterField>
         <FilterMeta className="rb-filters-meta">
+          <Button
+            className="rb-button"
+            variant="ghost"
+            size="sm"
+            type="button"
+            disabled={!meeting && !assignee}
+            aria-label="Сбросить фильтры"
+            iconLeft={<BoardIcon name="reset" />}
+            onClick={() => dispatch(resetFilters())}
+          >
+            Сбросить
+          </Button>
           <VisibleChip className="rb-visible-chip" aria-live="polite">
             Показано: <strong>{visible.length}</strong>
           </VisibleChip>
@@ -563,20 +572,12 @@ function BoardColumns({
       {!visible.length ? (
         <EmptyPanel className="rb-panel rb-empty">
           <p>Поручений с такими фильтрами нет.</p>
-          <Button
-            className="rb-button rb-secondary"
-            variant="secondary"
-            type="button"
-            onClick={reset}
-          >
-            Сбросить фильтры
-          </Button>
         </EmptyPanel>
       ) : (
         <>
           <PendingDeck className="rb-panel rb-pending" aria-label="Ожидают ответа">
             <SectionTitle className="rb-section-title">
-              <LaneDot className="rb-lane-dot rb-lane-dot-pending" $tone="pending" aria-hidden="true" />
+              <span className="rb-inbox"><BoardIcon name="inbox" /></span>
               <span>Ожидают ответа</span>
               <CountBadge className="rb-count">{sections.pending.length}</CountBadge>
             </SectionTitle>
@@ -710,7 +711,7 @@ export function TaskCard({
             </BoardLink>
           )}
         </h3>
-        {(pending || rejected || detail) && (
+        {(rejected || detail) && (
           <StatusBadge className={`rb-badge rb-badge-${badgeTone}`} $tone={badgeTone}>
             {statusLabel}
           </StatusBadge>
@@ -752,17 +753,6 @@ export function TaskCard({
         </dd>
       </TaskMeta>
       <CardActions className="rb-actions">
-        {task.source && <SourceLink source={task.source} navigation={context} />}
-        {detail && trackerCopyEnabled && (
-          <Button
-            className="rb-button rb-secondary"
-            variant="secondary"
-            type="button"
-            onClick={() => void copyForTracker()}
-          >
-            {copied ? 'Скопировано' : 'Для трекера'}
-          </Button>
-        )}
         {canRespond && pending && (
           <>
             <Button
@@ -770,6 +760,7 @@ export function TaskCard({
               variant="primary"
               type="button"
               disabled={locked}
+              iconLeft={<BoardIcon name="check" />}
               onClick={() => onUpdate({ assignmentState: 'accepted' }, 'Поручение принято')}
             >
               Беру в работу
@@ -779,6 +770,7 @@ export function TaskCard({
               variant="secondary"
               type="button"
               disabled={locked}
+              iconLeft={<BoardIcon name="decline" />}
               onClick={() => onUpdate({ assignmentState: 'rejected' }, 'Назначение отклонено')}
             >
               Отклонить
@@ -790,13 +782,26 @@ export function TaskCard({
         )}
         {canChangeStatus && !pending && !rejected && next && (
           <Button
-            className="rb-button rb-secondary"
-            variant="secondary"
+            className="rb-button"
+            variant={task.status === 'done' ? 'secondary' : 'primary'}
+            iconLeft={<BoardIcon name={task.status === 'done' ? 'reset' : task.status === 'todo' ? 'start' : 'check'} />}
             type="button"
             disabled={locked}
             onClick={() => onUpdate({ status: next }, action.feedback)}
           >
             {action.label}
+          </Button>
+        )}
+        {task.source && <SourceLink source={task.source} navigation={context} />}
+        {detail && trackerCopyEnabled && (
+          <Button
+            className="rb-button rb-secondary"
+            variant="secondary"
+            type="button"
+            iconLeft={<BoardIcon name={copied ? 'check' : 'copy'} />}
+            onClick={() => void copyForTracker()}
+          >
+            {copied ? 'Скопировано' : 'Для трекера'}
           </Button>
         )}
       </CardActions>
