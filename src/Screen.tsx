@@ -692,15 +692,23 @@ function AssignmentControl({ context, currentId, locked, onAssign }: {
         <span role="status">Нет других доступных исполнителей.</span>
       ) : (
         <>
-          <select aria-label="Новый исполнитель" value={selected} disabled={locked}
-            onChange={event => setSelected(event.target.value)}>
-            <option value="" disabled>Выберите исполнителя</option>
-            {members.map(({ id, name }) => (
-              <option key={id} value={id}>
-                {members.some(other => other.name === name && other.id !== id) ? name + ' · ' + id : name}
-              </option>
-            ))}
-          </select>
+          <Select
+            className="rb-assignment-select"
+            aria-label="Новый исполнитель"
+            placeholder="Выберите исполнителя"
+            value={selected || null}
+            disabled={locked}
+            onChange={value => {
+              if (!locked) setSelected(value)
+            }}
+            options={members.map(({ id, name }) => ({
+              value: id,
+              label: members.some(other => other.name === name && other.id !== id)
+                ? `${name} · ${id}`
+                : name,
+              disabled: locked,
+            }))}
+          />
           <span>Исполнителю нужно будет принять поручение.</span>
           <Button type="button" variant="primary" disabled={locked || !selected} onClick={() => {
             onAssign(selected)
