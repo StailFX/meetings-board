@@ -4,6 +4,11 @@
 
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), проект следует [семантическому версионированию](https://semver.org/lang/ru/).
 
+## [1.4.1] - 2026-12-14
+
+### Исправлено
+- **Снятие галочки `trackerCopy` в `admin.brojs.ru`**: отсутствие ключа `trackerCopy` в объекте `getFeatures('meetings-board')` от BroJS корректно трактуется как `false`.
+
 ## [1.4.0] - 2026-12-14
 
 ### Изменено
