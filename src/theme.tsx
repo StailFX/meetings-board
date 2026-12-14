@@ -73,6 +73,39 @@ export const boardGlobalStyles = css`
     background: ${boardTheme.bg};
   }
 
+  .replica-board .rb-assignment {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    min-width: 0;
+    gap: 8px;
+    color: ${boardTheme.muted};
+    font-size: 13px;
+
+    span, select { flex-basis: 100%; min-width: 0; }
+    select {
+      width: 100%;
+      padding: 8px;
+      min-height: 44px;
+      border: 1px solid ${boardTheme.lineStrong};
+      border-radius: 10px;
+      background: ${boardTheme.surface};
+      color: ${boardTheme.ink};
+      font: inherit;
+      font-size: 16px;
+    }
+  }
+
+  @container task (max-width: 300px) {
+    .replica-board .rb-actions button {
+      flex: 1 1 100%;
+      min-width: 0;
+      min-height: 44px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .rb-standalone-shell,
     .rb-standalone-shell *,

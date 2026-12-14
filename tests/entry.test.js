@@ -216,7 +216,7 @@ test('Screen renders styled filters, mint response queue, Kanban lanes, and edit
   expect(detailHtml).toContain('#f1f5e9')
   expect(detailHtml).toContain('Georgia')
   expect(detailHtml).toContain('scale(0.985)')
-  expect(detailHtml).toContain('Для трекера')
+  expect(detailHtml).toContain('Скопировать для трекера')
   expect(detailHtml).toMatch(/href="\/sources\/m1\/segments\/t1-s"[^>]*>.*?<span>К цитате<\/span><\/a>/)
   expect(detailHtml).toContain('Начать')
 })
@@ -234,9 +234,9 @@ test('Screen hides the tracker copy button when trackerCopyEnabled is false whil
   const disabledViaProp = renderToStaticMarkup(
     React.createElement(Screen, { context: detailContext, trackerCopyEnabled: false }),
   )
-  expect(disabledViaProp).not.toContain('Для трекера')
+  expect(disabledViaProp).not.toContain('Скопировать для трекера')
   expect(disabledViaProp).toMatch(/href="\/sources\/m1\/segments\/t1-s"[^>]*>.*?<span>К цитате<\/span><\/a>/)
-  expect(disabledViaProp).toContain('Беру в работу')
+  expect(disabledViaProp).toContain('Принять поручение')
   expect(disabledViaProp).toContain('Отклонить')
 
   const disabledViaFlags = renderToStaticMarkup(
@@ -244,7 +244,7 @@ test('Screen hides the tracker copy button when trackerCopyEnabled is false whil
       context: { ...detailContext, flags: { trackerCopy: { on: false } } },
     }),
   )
-  expect(disabledViaFlags).not.toContain('Для трекера')
+  expect(disabledViaFlags).not.toContain('Скопировать для трекера')
   expect(disabledViaFlags).toMatch(/href="\/sources\/m1\/segments\/t1-s"[^>]*>.*?<span>К цитате<\/span><\/a>/)
-  expect(disabledViaFlags).toContain('Беру в работу')
+  expect(disabledViaFlags).toContain('Принять поручение')
 })

@@ -29,11 +29,34 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
+export type Assignee = { id: string; name: string }
+
+// The shell owns the team session. Never initiate an anonymous handshake here.
+export async function loadAssignees(apiBaseUrl?: string, signal?: AbortSignal): Promise<Assignee[]> {
+  const token = readSessionValue(tokenKey)
+  const response = await fetch(resolveSafeApiBaseUrl(apiBaseUrl) + '/team/members', {
+    credentials: 'include', cache: 'no-store', signal,
+    headers: token ? { 'X-Replica-Session': token } : {},
+  })
+  const payload: unknown = response.ok ? await response.json() : null
+  const invalid = new Error('Не удалось загрузить участников команды.')
+  if (!record(payload) || !Array.isArray(payload.members)) throw invalid
+  const choices: Assignee[] = []
+  for (const member of payload.members) {
+    if (!record(member) || typeof member.id !== 'string' || !member.id.trim()
+      || typeof member.name !== 'string' || !member.name.trim()) throw invalid
+    if (member.role === 'viewer') continue
+    if (member.role !== 'member' && member.role !== 'lead' && member.role !== 'owner') throw invalid
+    choices.push({ id: member.id, name: member.name })
+  }
+  return choices
+}
+
 function isTask(value: unknown): value is Task {
   if (!record(value)) return false
   return typeof value.id === 'string' && typeof value.title === 'string' && typeof value.meetingId === 'string'
     && Number.isInteger(value.revision) && columns.some(column => column.status === value.status)
-    && [value.meetingTitle, value.assignee, value.proposedBy, value.dueDate, value.quote]
+    && [value.meetingTitle, value.assignee, value.assigneeUserId, value.proposedBy, value.dueDate, value.quote]
       .every(field => field == null || typeof field === 'string')
     && (value.assignmentState === undefined || ['pending', 'accepted', 'rejected'].some(s => s === value.assignmentState))
     && (value.source == null || (record(value.source) && typeof value.source.meetingId === 'string'
