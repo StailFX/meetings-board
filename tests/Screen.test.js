@@ -184,12 +184,22 @@ test.each(['owner', 'lead'])('%s explicitly binds a pending task by team id', as
   expect(screen.queryByText(/Подтверждает/)).toBeNull()
   expect(screen.getByText(/не привязан/)).toBeTruthy()
   const select = await screen.findByRole('combobox', { name: 'Новый исполнитель' })
-  expect(screen.queryByRole('option', { name: 'Гость' })).toBeNull()
+  expect(document.querySelector('select')).toBeNull()
+  expect(select.tagName).not.toBe('SELECT')
+  expect(select.textContent).toContain('Выберите исполнителя')
+  expect(select.getAttribute('aria-expanded')).toBe('false')
+  expect(select.getAttribute('aria-haspopup')).toBe('listbox')
   const confirm = screen.getByRole('button', { name: 'Назначить' })
   expect(confirm.getAttribute('aria-disabled')).toBe('true')
   fireEvent.click(confirm)
   expect(services.updateTask).not.toHaveBeenCalled()
-  fireEvent.change(select, { target: { value: otherId } })
+  fireEvent.click(select)
+  expect(select.getAttribute('aria-expanded')).toBe('true')
+  const listbox = screen.getByRole('listbox', { name: 'Новый исполнитель' })
+  expect(within(listbox).queryByRole('option', { name: 'Гость' })).toBeNull()
+  fireEvent.click(within(listbox).getByRole('option', { name: 'Олег' }))
+  expect(select.getAttribute('aria-expanded')).toBe('false')
+  expect(select.textContent).toContain('Олег')
   expect(services.updateTask).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'Назначить' }))
   expect(await screen.findByText('Поручение отправлено на принятие')).toBeTruthy()
@@ -197,6 +207,80 @@ test.each(['owner', 'lead'])('%s explicitly binds a pending task by team id', as
     taskId: pending.id, expectedRevision: pending.revision, requestId: expect.any(String),
     patch: { assigneeUserId: otherId },
   })
+})
+
+test('assignment select supports keyboard selection, escape cancel, duplicate-name IDs and long labels', async () => {
+  const longName = 'Александра Константиновна Воздвиженская-Петрова-Соколовская'
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ members: [
+    { id: 'u-1', role: 'member', name: 'Олег' },
+    { id: 'u-2', role: 'lead', name: 'Олег' },
+    { id: 'u-long', role: 'owner', name: longName },
+    { id: 'u-viewer', role: 'viewer', name: 'Наблюдатель' },
+  ] }) }))
+  const services = show([{ ...pending }], { auth: { role: 'owner', user }, apiBaseUrl: '/api' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Назначить исполнителя' }))
+  const select = await screen.findByRole('combobox', { name: 'Новый исполнитель' })
+  expect(document.querySelector('select')).toBeNull()
+
+  // ArrowDown opens, Escape cancels without changing placeholder
+  fireEvent.keyDown(select, { key: 'ArrowDown' })
+  expect(select.getAttribute('aria-expanded')).toBe('true')
+  const listbox = screen.getByRole('listbox', { name: 'Новый исполнитель' })
+  expect(within(listbox).queryByRole('option', { name: 'Наблюдатель' })).toBeNull()
+  expect(within(listbox).getByRole('option', { name: 'Олег · u-1' })).toBeTruthy()
+  expect(within(listbox).getByRole('option', { name: 'Олег · u-2' })).toBeTruthy()
+  expect(within(listbox).getByRole('option', { name: longName })).toBeTruthy()
+  fireEvent.keyDown(select, { key: 'Escape' })
+  expect(select.getAttribute('aria-expanded')).toBe('false')
+  expect(select.textContent).toContain('Выберите исполнителя')
+  expect(screen.getByRole('button', { name: 'Назначить' }).getAttribute('aria-disabled')).toBe('true')
+
+  // Keyboard ArrowDown -> ArrowDown -> Enter picks exact duplicate-name member ID u-2
+  fireEvent.keyDown(select, { key: 'ArrowDown' })
+  fireEvent.keyDown(select, { key: 'ArrowDown' })
+  fireEvent.keyDown(select, { key: 'Enter' })
+  expect(select.getAttribute('aria-expanded')).toBe('false')
+  expect(select.textContent).toContain('Олег · u-2')
+
+  // Keyboard End -> Enter picks long-label option and submits its exact ID
+  fireEvent.keyDown(select, { key: 'End' })
+  fireEvent.keyDown(select, { key: 'Enter' })
+  expect(select.textContent).toContain(longName)
+  fireEvent.click(screen.getByRole('button', { name: 'Назначить' }))
+  expect(await screen.findByText('Поручение отправлено на принятие')).toBeTruthy()
+  expect(services.updateTask).toHaveBeenCalledWith(expect.objectContaining({
+    taskId: pending.id,
+    patch: { assigneeUserId: 'u-long' },
+  }))
+})
+
+test('assignment select respects disabled state while another task update is in flight', async () => {
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ members: [
+    { id: otherId, role: 'member', name: 'Олег' },
+  ] }) }))
+  let finishUpdate
+  const updateTask = jest.fn(() => new Promise(resolve => { finishUpdate = resolve }))
+  show([pending, { ...inProgress, assigneeUserId: user.id }], { auth: { role: 'owner', user }, apiBaseUrl: '/api' }, { updateTask })
+
+  await screen.findByRole('heading', { name: pending.title })
+  fireEvent.click(card(pending.title).getByRole('button', { name: 'Назначить исполнителя' }))
+  const select = await screen.findByRole('combobox', { name: 'Новый исполнитель' })
+  expect(select.getAttribute('tabindex')).toBe('0')
+
+  // Trigger an in-flight update on another card to lock the board
+  fireEvent.click(card(inProgress.title).getByRole('button', { name: 'Завершить' }))
+  expect(select.getAttribute('aria-disabled')).toBe('true')
+  expect(select.getAttribute('tabindex')).toBe('-1')
+  fireEvent.click(select)
+  fireEvent.keyDown(select, { key: 'ArrowDown' })
+  expect(select.getAttribute('aria-expanded')).toBe('false')
+  expect(screen.queryByRole('listbox', { name: 'Новый исполнитель' })).toBeNull()
+
+  await act(async () => { finishUpdate({}) })
+  expect(select.getAttribute('aria-disabled')).toBeNull()
+  expect(select.getAttribute('tabindex')).toBe('0')
+  fireEvent.click(select)
+  expect(screen.getByRole('listbox', { name: 'Новый исполнитель' })).toBeTruthy()
 })
 
 test('lead can retry a directory timeout and cancel reassignment', async () => {

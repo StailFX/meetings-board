@@ -73,30 +73,88 @@ export const boardGlobalStyles = css`
     background: ${boardTheme.bg};
   }
 
+  .replica-board .rb-pending,
+  .replica-board .rb-column,
+  .replica-board .rb-rejected,
+  .replica-board .rb-card {
+    position: relative;
+  }
+
+  .replica-board .rb-pending:has([aria-expanded='true']),
+  .replica-board .rb-column:has([aria-expanded='true']),
+  .replica-board .rb-rejected:has([aria-expanded='true']) {
+    z-index: 15;
+  }
+
+  .replica-board .rb-card:has([aria-expanded='true']) {
+    z-index: 10;
+    opacity: 1;
+  }
+
+  .replica-board .rb-actions {
+    min-width: 0;
+  }
+
   .replica-board .rb-assignment {
     display: flex;
     flex: 1 1 100%;
     flex-wrap: wrap;
     min-width: 0;
+    max-width: 100%;
     gap: 8px;
     color: ${boardTheme.muted};
     font-size: 13px;
 
-    span, select { flex-basis: 100%; min-width: 0; }
-    select {
+    > span,
+    .rb-assignment-select {
+      flex: 1 1 100%;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .rb-assignment-select {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .rb-assignment-select > div {
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .rb-assignment-select [role='combobox'] {
       width: 100%;
-      padding: 8px;
-      min-height: 44px;
-      border: 1px solid ${boardTheme.lineStrong};
-      border-radius: 10px;
-      background: ${boardTheme.surface};
-      color: ${boardTheme.ink};
-      font: inherit;
-      font-size: 16px;
+      max-width: 100%;
+      min-width: 0;
+
+      > span {
+        min-width: 0;
+      }
+    }
+
+    .rb-assignment-select [role='listbox'] {
+      width: 100%;
+      max-width: 100%;
+    }
+
+    .rb-assignment-select [role='option'] {
+      min-width: 0;
+
+      > span {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+
+      > svg {
+        flex-shrink: 0;
+      }
     }
   }
 
   @container task (max-width: 300px) {
+    .replica-board .rb-assignment-select [role='combobox'] {
+      min-height: 44px;
+    }
+
     .replica-board .rb-actions button {
       flex: 1 1 100%;
       min-width: 0;
