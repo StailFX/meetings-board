@@ -756,6 +756,9 @@ export const TaskCardSurface = styled('article', transient)<{
 `
 
 export const CardHead = styled.div`
+  @media (max-width: 900px) {
+    h3 .rb-link { display: flex; align-items: center; min-height: 44px; }
+  }
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -831,6 +834,16 @@ export const TaskMeta = styled.dl`
   margin: 16px 0;
   font-size: 13px;
   align-items: center;
+
+  @media (max-width: 420px) {
+    &&.rb-task-meta {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2px;
+      dt { padding: 0; border: 0; }
+      dd { padding: 0; }
+      dd + dt { margin-top: 8px; }
+    }
+  }
 
   @container task (min-width: 540px) {
     grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
