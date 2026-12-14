@@ -166,3 +166,33 @@ test('reopening a completed task goes through the API and reads pass the host si
     expectedRevision: done.revision, requestId: 'reopen', actor: 'Олег', patch: { status: 'in_progress' },
   })
 })
+
+test('team choices use the shell session directly and only include writable members', async () => {
+  const { loadAssignees } = require('../src/standBoard')
+  respond({ members: [
+    { id: 'a', name: 'Лена', role: 'member' },
+    { id: 'b', name: 'Иван', role: 'viewer' },
+    { id: 'c', name: 'Иван', role: 'lead' },
+    { id: 'd', name: 'Ольга', role: 'owner', email: 'private@example.test' },
+  ] })
+  expect(await loadAssignees('/team-api')).toEqual([
+    { id: 'a', name: 'Лена' }, { id: 'c', name: 'Иван' }, { id: 'd', name: 'Ольга' },
+  ])
+  expect(fetch).toHaveBeenCalledTimes(1)
+  const [url, options] = fetch.mock.calls[0]
+  expect(url).toBe('/team-api/team/members')
+  expect(options.credentials).toBe('include')
+  expect(new Headers(options.headers).get('X-Replica-Session')).toBe('previous')
+})
+
+test.each([400, 500, 200])('rejects invalid team responses (%i)', async status => {
+  const { loadAssignees } = require('../src/standBoard')
+  respond({ members: [{ id: 1, name: 'Анна', role: 'lead' }] }, status)
+  await expect(loadAssignees()).rejects.toThrow()
+})
+
+test('does not trust malformed task bindings', async () => {
+  respond({ sessionToken: 'rotated' })
+  respond({ ...tasks[0], assigneeUserId: 2 })
+  await expect(createStandBoard(() => 'Анна').getTask('t1')).rejects.toThrow()
+})

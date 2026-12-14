@@ -35,7 +35,7 @@ afterEach(() => {
 test('another assignee cannot see acceptance or work status controls', async () => {
   show([pending, inProgress], { actor: 'Редактор' })
   await screen.findByRole('heading', { name: pending.title })
-  expect(card(pending.title).queryByRole('button', { name: /Беру в работу|Отклонить/ })).toBeNull()
+  expect(card(pending.title).queryByRole('button', { name: /Принять поручение|Отклонить/ })).toBeNull()
   expect(card(inProgress.title).queryByRole('button', { name: 'Завершить' })).toBeNull()
 })
 
@@ -43,7 +43,7 @@ test('the assignee can respond to a pending card while work status controls stay
   const rejected = { ...samples[2], assignmentState: 'rejected', status: 'in_progress' }
   show([pending, rejected])
   await screen.findByRole('heading', { name: rejected.title })
-  expect(card(pending.title).getByRole('button', { name: 'Беру в работу' })).toBeTruthy()
+  expect(card(pending.title).getByRole('button', { name: 'Принять поручение' })).toBeTruthy()
   expect(card(pending.title).queryByRole('button', { name: 'Начать' })).toBeNull()
   expect(card(rejected.title).queryByRole('button', { name: /Начать|Завершить|Вернуть в работу/ })).toBeNull()
 })
@@ -57,7 +57,7 @@ test('pending actions precede the quote, with one queue count and an accessible 
   const actions = card(pending.title)
   const quote = actions.getByRole('link', { name: 'К цитате' })
   const [accept, reject] = actions.getAllByRole('button')
-  expect(accept.textContent).toBe('Беру в работу')
+  expect(accept.textContent).toBe('Принять поручение')
   expect(reject.textContent).toBe('Отклонить')
   expect(reject.compareDocumentPosition(quote) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(quote.getAttribute('href')).toBe('/les/sources/m1/segments/t1-s')
@@ -101,7 +101,7 @@ test('tracker text remains selectable if copying is blocked', async () => {
     configurable: true, value: { writeText: jest.fn().mockRejectedValue(new Error('Clipboard blocked')) },
   })
   show([inProgress], { route: `/board/tasks/${inProgress.id}` })
-  fireEvent.click(await screen.findByRole('button', { name: 'Для трекера' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Скопировать для трекера' }))
   expect((await screen.findByRole('textbox', { name: 'Текст для трекера' })).value).toContain(inProgress.title)
 })
 
@@ -165,8 +165,56 @@ test.each([
   show(tasks, { auth: { role, user }, embedded: true })
   await screen.findByRole('heading', { name: pending.title })
   const waiting = card(pending.title)
-  expect(Boolean(waiting.queryByRole('button', { name: 'Беру в работу' }))).toBe(respond)
+  expect(Boolean(waiting.queryByRole('button', { name: 'Принять поручение' }))).toBe(respond)
   expect(Boolean(waiting.queryByRole('button', { name: 'Отклонить' }))).toBe(respond)
   expect(waiting.queryByRole('button', { name: 'Начать' })).toBeNull()
   expect(Boolean(card(inProgress.title).queryByRole('button', { name: 'Завершить' }))).toBe(changeStatus)
+})
+
+const originalFetch = global.fetch
+afterEach(() => { global.fetch = originalFetch })
+
+test.each(['owner', 'lead'])('%s explicitly binds a pending task by team id', async role => {
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ members: [
+    { id: 'guest', role: 'viewer', name: 'Гость' },
+    { id: otherId, role: 'member', name: 'Олег' },
+  ] }) }))
+  const services = show([{ ...pending }], { auth: { role, user }, apiBaseUrl: '/api' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Назначить исполнителя' }))
+  expect(screen.queryByText(/Подтверждает/)).toBeNull()
+  expect(screen.getByText(/не привязан/)).toBeTruthy()
+  const select = await screen.findByRole('combobox', { name: 'Новый исполнитель' })
+  expect(screen.queryByRole('option', { name: 'Гость' })).toBeNull()
+  const confirm = screen.getByRole('button', { name: 'Назначить' })
+  expect(confirm.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(confirm)
+  expect(services.updateTask).not.toHaveBeenCalled()
+  fireEvent.change(select, { target: { value: otherId } })
+  expect(services.updateTask).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Назначить' }))
+  expect(await screen.findByText('Поручение отправлено на принятие')).toBeTruthy()
+  expect(services.updateTask).toHaveBeenCalledWith({
+    taskId: pending.id, expectedRevision: pending.revision, requestId: expect.any(String),
+    patch: { assigneeUserId: otherId },
+  })
+})
+
+test('lead can retry a directory timeout and cancel reassignment', async () => {
+  global.fetch = jest.fn().mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce({
+    ok: true, json: async () => ({ members: [{ id: user.id, role: 'lead', name: 'Ольга' }] }),
+  })
+  const services = show([{ ...pending, assignmentState: 'rejected', assigneeUserId: otherId }],
+    { auth: { role: 'lead', user } })
+  fireEvent.click(await screen.findByRole('button', { name: 'Переназначить' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Повторить' }))
+  await screen.findByRole('combobox', { name: 'Новый исполнитель' })
+  fireEvent.click(screen.getByRole('button', { name: 'Отмена' }))
+  expect(services.updateTask).not.toHaveBeenCalled()
+})
+
+test.each(['viewer', 'member'])('%s cannot reassign an unbound task', async role => {
+  show([pending], { auth: { role, user } })
+  await screen.findByRole('heading', { name: pending.title })
+  expect(screen.queryByText(/Подтверждает/)).toBeNull()
+  expect(screen.queryByRole('button', { name: /Переназначить|Назначить исполнителя/ })).toBeNull()
 })

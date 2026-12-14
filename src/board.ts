@@ -24,8 +24,9 @@ export type Task = {
 }
 
 export type TaskPatch =
-  | { assignmentState: 'accepted' | 'rejected'; status?: never }
-  | { status: TaskStatus; assignmentState?: never }
+  | { assignmentState: 'accepted' | 'rejected'; status?: never; assigneeUserId?: never }
+  | { status: TaskStatus; assignmentState?: never; assigneeUserId?: never }
+  | { assigneeUserId: string; assignmentState?: never; status?: never }
 
 export type TaskCommand = {
   taskId: string
@@ -72,7 +73,7 @@ export function applyTaskUpdate(task: Task, command: TaskCommand, actor: string 
   if (task.revision !== command.expectedRevision) {
     throw new Error('Поручение уже изменилось. Проверьте его состояние и повторите действие.')
   }
-  if (!actor || task.assignee !== actor) {
+  if (command.patch.assigneeUserId !== undefined || !actor || task.assignee !== actor) {
     throw new Error('Только назначенный исполнитель может изменить поручение.')
   }
 

@@ -14,7 +14,7 @@ import {
   type TaskPatch,
 } from './board'
 import { resolveBooleanFeature, resolveSafeApiBaseUrl, resolveSafeHomeHref } from './brojsRuntime'
-import { createStandBoard, readSessionValue, saveSessionValue, standaloneHref } from './standBoard'
+import { type Assignee, createStandBoard, loadAssignees, readSessionValue, saveSessionValue, standaloneHref } from './standBoard'
 import {
   BoardStoreProvider,
   clearStatusMessage,
@@ -632,6 +632,87 @@ function BoardColumns({
   )
 }
 
+function AssignmentControl({ context, currentId, locked, onAssign }: {
+  context: BoardContext
+  currentId?: string | null
+  locked: boolean
+  onAssign: (id: string) => void
+}) {
+  const [attempt, setAttempt] = useState(0)
+  const [members, setMembers] = useState<Assignee[]>()
+  const [failed, setFailed] = useState(false)
+  const [selected, setSelected] = useState('')
+  const { apiBaseUrl, signal } = context
+
+  useEffect(() => {
+    if (!attempt || signal?.aborted) return
+    const controller = new AbortController()
+    let active = true
+    const abort = () => controller.abort()
+    signal?.addEventListener('abort', abort)
+    const timeout = window.setTimeout(abort, 20000)
+    loadAssignees(apiBaseUrl, controller.signal).then(result => {
+      if (!controller.signal.aborted) setMembers(result.filter(member => member.id !== currentId))
+    }).catch(() => {
+      if (!signal?.aborted && active) setFailed(true)
+    }).finally(() => window.clearTimeout(timeout))
+    return () => {
+      active = false
+      window.clearTimeout(timeout)
+      signal?.removeEventListener('abort', abort)
+      abort()
+    }
+  }, [attempt, apiBaseUrl, currentId, signal])
+
+  function close() {
+    setAttempt(0)
+    setMembers(undefined)
+    setFailed(false)
+    setSelected('')
+  }
+
+  if (!attempt) return (
+    <Button className="rb-button" type="button" variant="secondary" disabled={locked} onClick={() => setAttempt(1)}>
+      {currentId ? 'Переназначить' : 'Назначить исполнителя'}
+    </Button>
+  )
+
+  return (
+    <div className="rb-assignment" role="group" aria-label="Назначение исполнителя">
+      {failed ? (
+        <>
+          <span role="alert">Не удалось загрузить участников команды.</span>
+          <Button type="button" variant="secondary" onClick={() => { setFailed(false); setAttempt(attempt + 1) }}>
+            Повторить
+          </Button>
+        </>
+      ) : !members ? (
+        <span role="status">Загружаем участников…</span>
+      ) : !members.length ? (
+        <span role="status">Нет других доступных исполнителей.</span>
+      ) : (
+        <>
+          <select aria-label="Новый исполнитель" value={selected} disabled={locked}
+            onChange={event => setSelected(event.target.value)}>
+            <option value="" disabled>Выберите исполнителя</option>
+            {members.map(({ id, name }) => (
+              <option key={id} value={id}>
+                {members.some(other => other.name === name && other.id !== id) ? name + ' · ' + id : name}
+              </option>
+            ))}
+          </select>
+          <span>Исполнителю нужно будет принять поручение.</span>
+          <Button type="button" variant="primary" disabled={locked || !selected} onClick={() => {
+            onAssign(selected)
+            close()
+          }}>Назначить</Button>
+        </>
+      )}
+      <Button type="button" variant="secondary" onClick={close}>Отмена</Button>
+    </div>
+  )
+}
+
 export function TaskCard({
   task,
   context,
@@ -763,7 +844,7 @@ export function TaskCard({
               iconLeft={<BoardIcon name="check" />}
               onClick={() => onUpdate({ assignmentState: 'accepted' }, 'Поручение принято')}
             >
-              Беру в работу
+              Принять поручение
             </Button>
             <Button
               className="rb-button rb-secondary"
@@ -777,7 +858,13 @@ export function TaskCard({
             </Button>
           </>
         )}
-        {!canRespond && pending && task.assignee && (
+        {auth && !task.assigneeUserId && (
+          <PendingNote className="rb-muted rb-pending-note">
+            Исполнитель не привязан к участнику команды.
+            {!manager && ' Обратитесь к владельцу или ведущему.'}
+          </PendingNote>
+        )}
+        {!canRespond && pending && task.assigneeUserId && task.assignee && (
           <PendingNote className="rb-muted rb-pending-note">Подтверждает {task.assignee}</PendingNote>
         )}
         {canChangeStatus && !pending && !rejected && next && (
@@ -792,6 +879,15 @@ export function TaskCard({
             {action.label}
           </Button>
         )}
+        {manager && (
+          <AssignmentControl
+            key={task.revision}
+            context={context}
+            currentId={task.assigneeUserId}
+            locked={locked}
+            onAssign={assigneeUserId => onUpdate({ assigneeUserId }, 'Поручение отправлено на принятие')}
+          />
+        )}
         {task.source && <SourceLink source={task.source} navigation={context} />}
         {detail && trackerCopyEnabled && (
           <Button
@@ -801,7 +897,7 @@ export function TaskCard({
             iconLeft={<BoardIcon name={copied ? 'check' : 'copy'} />}
             onClick={() => void copyForTracker()}
           >
-            {copied ? 'Скопировано' : 'Для трекера'}
+            {copied ? 'Скопировано' : 'Скопировать для трекера'}
           </Button>
         )}
       </CardActions>
