@@ -111,43 +111,6 @@ export const boardGlobalStyles = css`
       min-width: 0;
       max-width: 100%;
     }
-
-    .rb-assignment-select {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .rb-assignment-select > div {
-      min-width: 0;
-      max-width: 100%;
-    }
-
-    .rb-assignment-select [role='combobox'] {
-      width: 100%;
-      max-width: 100%;
-      min-width: 0;
-
-      > span {
-        min-width: 0;
-      }
-    }
-
-    .rb-assignment-select [role='listbox'] {
-      width: 100%;
-      max-width: 100%;
-    }
-
-    .rb-assignment-select [role='option'] {
-      min-width: 0;
-
-      > span {
-        min-width: 0;
-        overflow-wrap: anywhere;
-      }
-
-      > svg {
-        flex-shrink: 0;
-      }
-    }
   }
 
   @container task (max-width: 300px) {
