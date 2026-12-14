@@ -10,6 +10,7 @@ export type LocationLike = {
 export type BrojsVirtualModule = {
   getConfigValue?: (key: string) => unknown
   getFeatureValue?: (appName: string, key: string, fallback?: unknown) => unknown
+  getFeatures?: (appName: string) => Record<string, unknown> | undefined
   getNavigationValue?: (key: string) => unknown
 }
 
@@ -180,12 +181,20 @@ export async function loadBrojsRuntime(options?: {
   const intakeApi = safeCall(() => mod?.getConfigValue?.('meetings-intake.api'))
   const rawApi = boardApi !== undefined && boardApi !== null && boardApi !== '' ? boardApi : intakeApi
 
-  const boardTrackerCopy = safeCall(() => mod?.getFeatureValue?.('meetings-board', 'trackerCopy'))
-  const intakeTrackerCopy = safeCall(() => mod?.getFeatureValue?.('meetings-intake', 'trackerCopy'))
+  const boardMap = safeCall(() => mod?.getFeatures?.('meetings-board'))
+  const intakeMap = safeCall(() => mod?.getFeatures?.('meetings-intake'))
+  const boardTrackerCopy = safeCall(() => mod?.getFeatureValue?.('meetings-board', 'trackerCopy')) ?? boardMap?.trackerCopy
+  const intakeTrackerCopy = safeCall(() => mod?.getFeatureValue?.('meetings-intake', 'trackerCopy')) ?? intakeMap?.trackerCopy
   const rawTrackerCopy =
     boardTrackerCopy !== undefined && boardTrackerCopy !== null && boardTrackerCopy !== ''
       ? boardTrackerCopy
-      : intakeTrackerCopy
+      : isRecord(boardMap)
+        ? false
+        : intakeTrackerCopy !== undefined && intakeTrackerCopy !== null && intakeTrackerCopy !== ''
+          ? intakeTrackerCopy
+          : isRecord(intakeMap)
+            ? false
+            : undefined
 
   const rawHomeHref = safeCall(() => mod?.getNavigationValue?.('meetings-intake.main'))
 
