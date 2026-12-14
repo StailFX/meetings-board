@@ -119,4 +119,15 @@ describe('loadBrojsRuntime', () => {
       homeHref: '/meetings-intake',
     })
   })
+
+  test('treats trackerCopy omitted from BroJS getFeatures(meetings-board) as disabled (unchecked)', async () => {
+    const runtime = await loadBrojsRuntime({
+      location: { hostname: 'ift-1.brojs.ru', search: '' },
+      systemImport: async () => ({
+        getFeatures: app => (app === 'meetings-board' ? {} : undefined),
+        getFeatureValue: () => undefined,
+      }),
+    })
+    expect(runtime.trackerCopyEnabled).toBe(false)
+  })
 })
