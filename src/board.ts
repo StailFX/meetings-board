@@ -69,11 +69,38 @@ export function boardSections(tasks: readonly Task[]) {
   return sections
 }
 
+export function normalizePersonName(name: string | null | undefined): string {
+  return typeof name === 'string' ? name.trim().toLocaleLowerCase('ru') : ''
+}
+
+export function samePersonName(a: string | null | undefined, b: string | null | undefined): boolean {
+  const left = normalizePersonName(a)
+  return Boolean(left) && left === normalizePersonName(b)
+}
+
+function hasMixedCase(name: string): boolean {
+  return name !== name.toLocaleLowerCase('ru') && name !== name.toLocaleUpperCase('ru')
+}
+
+export function uniqueAssignees(tasks: readonly Task[]): string[] {
+  const byKey = new Map<string, string>()
+  for (const task of tasks) {
+    const trimmed = task.assignee?.trim()
+    if (!trimmed) continue
+    const key = normalizePersonName(trimmed)
+    const existing = byKey.get(key)
+    if (!existing || (!hasMixedCase(existing) && hasMixedCase(trimmed))) {
+      byKey.set(key, trimmed)
+    }
+  }
+  return [...byKey.values()]
+}
+
 export function applyTaskUpdate(task: Task, command: TaskCommand, actor: string | undefined): Task {
   if (task.revision !== command.expectedRevision) {
     throw new Error('Поручение уже изменилось. Проверьте его состояние и повторите действие.')
   }
-  if (command.patch.assigneeUserId !== undefined || !actor || task.assignee !== actor) {
+  if (command.patch.assigneeUserId !== undefined || !samePersonName(task.assignee, actor)) {
     throw new Error('Только назначенный исполнитель может изменить поручение.')
   }
 
