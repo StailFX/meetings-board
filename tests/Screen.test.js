@@ -302,3 +302,12 @@ test.each(['viewer', 'member'])('%s cannot reassign an unbound task', async role
   expect(screen.queryByText(/Подтверждает/)).toBeNull()
   expect(screen.queryByRole('button', { name: /Переназначить|Назначить исполнителя/ })).toBeNull()
 })
+
+test('standalone board shows login link on 401 and generic retry on 500', async () => {
+  const unauthError = Object.assign(new Error('Требуется вход'), { status: 401 })
+  show([], {}, { listTasks: jest.fn().mockRejectedValue(unauthError) })
+  const alert = await screen.findByRole('alert')
+  expect(alert.textContent).toContain('Войдите в команду, чтобы увидеть поручения.')
+  expect(screen.getByRole('link', { name: 'Войти' }).getAttribute('href')).toBe('/login')
+  expect(screen.getByRole('button', { name: 'Повторить' })).toBeTruthy()
+})

@@ -196,3 +196,8 @@ test('does not trust malformed task bindings', async () => {
   respond({ ...tasks[0], assigneeUserId: 2 })
   await expect(createStandBoard(() => 'Анна').getTask('t1')).rejects.toThrow()
 })
+
+test('treats unauthenticated team session payload as 401', async () => {
+  respond({ authMode: 'team', authenticated: false })
+  await expect(createStandBoard(() => 'Анна').listTasks({})).rejects.toMatchObject({ status: 401 })
+})
