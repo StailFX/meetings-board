@@ -5,9 +5,11 @@ import {
   columns,
   isIsoDate,
   nextStatus,
+  samePersonName,
   statusActions,
   todayIsoDate,
   trackerText,
+  uniqueAssignees,
   type BoardServices,
   type Task,
   type TaskChange,
@@ -154,7 +156,7 @@ export function StandaloneBoard({
   const [route, setRoute] = useState(standaloneRoute)
   const [actor, setActor] = useState(() => {
     const saved = readSessionValue(actorKey)
-    return actors.find(name => name === saved) ?? actors[0]
+    return actors.find(name => samePersonName(name, saved)) ?? actors[0]
   })
   const currentActor = useRef(actor)
   const resolvedApiBaseUrl = resolveSafeApiBaseUrl(apiBaseUrl)
@@ -539,9 +541,12 @@ function BoardColumns({
   const meeting = useBoardSelector(selectMeetingFilter)
   const assignee = useBoardSelector(selectAssigneeFilter)
   const meetings = new Map(tasks.map(task => [task.meetingId, task.meetingTitle ?? task.meetingId]))
-  const assignees = [...new Set(tasks.flatMap(task => (task.assignee ? [task.assignee] : [])))]
+  const assignees = uniqueAssignees(tasks)
+  const selectedAssignee = assignee
+    ? (assignees.find(name => samePersonName(name, assignee)) ?? assignee)
+    : ''
   const visible = tasks.filter(
-    task => (!meeting || task.meetingId === meeting) && (!assignee || task.assignee === assignee),
+    task => (!meeting || task.meetingId === meeting) && (!assignee || samePersonName(task.assignee, assignee)),
   )
   const sections = boardSections(visible)
 
@@ -572,7 +577,7 @@ function BoardColumns({
           <FilterLabel className="rb-filter-label">Исполнитель</FilterLabel>
           <Select
             aria-label="Исполнитель"
-            value={assignee}
+            value={selectedAssignee}
             onChange={value => dispatch(setAssigneeFilter(value))}
             options={[
               { value: '', label: 'Все исполнители' },
@@ -732,7 +737,7 @@ function AssignmentControl({ context, currentId, locked, onAssign }: {
             }}
             options={members.map(({ id, name }) => ({
               value: id,
-              label: members.some(other => other.name === name && other.id !== id)
+              label: members.some(other => samePersonName(other.name, name) && other.id !== id)
                 ? `${name} · ${id}`
                 : name,
               disabled: locked,
@@ -777,7 +782,7 @@ export function TaskCard({
   const manager = auth?.role === 'owner' || auth?.role === 'lead'
   const canRespond = auth
     ? (manager || auth.role === 'member') && Boolean(auth.user?.id) && auth.user?.id === task.assigneeUserId
-    : Boolean(actor) && actor === task.assignee
+    : samePersonName(actor, task.assignee)
   const canChangeStatus = manager || canRespond
   const pending = task.assignmentState === 'pending'
   const rejected = task.assignmentState === 'rejected'

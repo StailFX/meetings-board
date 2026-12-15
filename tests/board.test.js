@@ -33,6 +33,12 @@ test('a participant cannot accept an assignment intended for someone else', () =
   expect(() => applyTaskUpdate(pending, accept, 'Олег')).toThrow('Только назначенный исполнитель')
 })
 
+test('assignee matching is case-insensitive when updating tasks', () => {
+  const upperAssignee = { ...pending, assignee: 'АННА' }
+  const updated = applyTaskUpdate(upperAssignee, accept, 'Анна')
+  expect(updated).toMatchObject({ id: 't1', assignmentState: 'accepted', revision: 2 })
+})
+
 test('a stale action cannot overwrite the latest revision', () => {
   expect(() => applyTaskUpdate({ ...pending, revision: 2 }, accept, 'Анна')).toThrow('Поручение уже изменилось')
 })

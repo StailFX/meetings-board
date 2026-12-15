@@ -1,5 +1,5 @@
 import fixture from '../fixtures/team_board_sample.json'
-import { applyTaskUpdate, type BoardServices, type Task, type TaskChange, type TaskCommand } from './board'
+import { applyTaskUpdate, samePersonName, type BoardServices, type Task, type TaskChange, type TaskCommand } from './board'
 
 const database = 'replica-board-preview'
 const store = 'tasks'
@@ -56,7 +56,8 @@ async function readTasks<Result>(read: (tasks: IDBObjectStore) => IDBRequest<Res
 }
 
 function matchesCommand(receipt: Receipt, command: TaskCommand, actor: string | undefined) {
-  return receipt.actor === actor && receipt.taskId === command.taskId &&
+  const sameActor = (!receipt.actor && !actor) || samePersonName(receipt.actor, actor)
+  return sameActor && receipt.taskId === command.taskId &&
     receipt.expectedRevision === command.expectedRevision && receipt.patch.status === command.patch.status &&
     receipt.patch.assignmentState === command.patch.assignmentState
 }
@@ -65,7 +66,7 @@ export function demoBoard(actor: string | undefined): BoardServices {
   return {
     async listTasks({ meetingId, assignee }) {
       const tasks = await readTasks<Task[]>(table => table.getAll())
-      return tasks.filter(task => (!meetingId || task.meetingId === meetingId) && (!assignee || task.assignee === assignee))
+      return tasks.filter(task => (!meetingId || task.meetingId === meetingId) && (!assignee || samePersonName(task.assignee, assignee)))
     },
     getTask: taskId => readTasks<Task | undefined>(table => table.get(taskId)),
     async updateTask(command) {

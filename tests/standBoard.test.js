@@ -201,3 +201,11 @@ test('treats unauthenticated team session payload as 401', async () => {
   respond({ authMode: 'team', authenticated: false })
   await expect(createStandBoard(() => 'Анна').listTasks({})).rejects.toMatchObject({ status: 401 })
 })
+
+test('filters tasks by assignee case-insensitively', async () => {
+  const upperTask = { ...tasks[0], id: 't-upper', assignee: 'АННА' }
+  respond({ sessionToken: 'tok' })
+  respond({ tasks: [upperTask, tasks[1]] })
+  const result = await createStandBoard(() => 'Анна').listTasks({ assignee: 'Анна' })
+  expect(result).toEqual([upperTask])
+})

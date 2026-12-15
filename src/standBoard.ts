@@ -1,4 +1,4 @@
-import { columns, type BoardServices, type Task, type TaskChange } from './board'
+import { columns, samePersonName, type BoardServices, type Task, type TaskChange } from './board'
 import { resolveSafeApiBaseUrl } from './brojsRuntime'
 
 const tokenKey = 'replica.session.token.v1'
@@ -132,7 +132,7 @@ export function createStandBoard(getActor: () => string, apiBaseUrl?: string): B
       const payload = await taskRequest('/tasks', undefined, signal)
       if (!record(payload) || !Array.isArray(payload.tasks)) throw new Error('Не удалось прочитать список поручений.')
       return payload.tasks.map(requireTask).filter(task =>
-        (!meetingId || task.meetingId === meetingId) && (!assignee || task.assignee === assignee))
+        (!meetingId || task.meetingId === meetingId) && (!assignee || samePersonName(task.assignee, assignee)))
     },
     async getTask(id, signal) {
       const path = '/tasks/' + encodeURIComponent(id)

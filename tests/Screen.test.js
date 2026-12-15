@@ -311,3 +311,23 @@ test('standalone board shows login link on 401 and generic retry on 500', async 
   expect(screen.getByRole('link', { name: 'Войти' }).getAttribute('href')).toBe('/login')
   expect(screen.getByRole('button', { name: 'Повторить' })).toBeTruthy()
 })
+
+test('treats assignee names case-insensitively for pending actions and assignee filter', async () => {
+  const upperPending = { ...pending, id: 't-upper', title: 'Согласовать оплату', assignee: 'АННА' }
+  const lowerAccepted = { ...samples[2], id: 't-mixed', title: 'Отправить смету', assignee: 'Анна', assignmentState: 'accepted' }
+  show([upperPending, lowerAccepted, inProgress], { actor: 'Анна' })
+
+  await screen.findByRole('heading', { name: upperPending.title })
+  expect(card(upperPending.title).getByRole('button', { name: 'Принять поручение' })).toBeTruthy()
+  expect(card(upperPending.title).getByRole('button', { name: 'Отклонить' })).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('combobox', { name: 'Исполнитель' }))
+  const listbox = screen.getByRole('listbox', { name: 'Исполнитель' })
+  const options = within(listbox).getAllByRole('option').map(el => el.textContent)
+  expect(options).toEqual(['Все исполнители', 'Анна', 'Олег'])
+
+  fireEvent.click(within(listbox).getByRole('option', { name: 'Анна' }))
+  expect(screen.getByRole('heading', { name: upperPending.title })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: lowerAccepted.title })).toBeTruthy()
+  expect(screen.queryByRole('heading', { name: inProgress.title })).toBeNull()
+})
