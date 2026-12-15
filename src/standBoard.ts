@@ -90,6 +90,9 @@ export function createStandBoard(getActor: () => string, apiBaseUrl?: string): B
 
   function ensureSession() {
     session ??= request('/session').then(payload => {
+      if (record(payload) && payload.authenticated === false) {
+        throw new ApiError('/session', 401, 'Требуется вход.')
+      }
       if (!record(payload) || typeof payload.sessionToken !== 'string' || !payload.sessionToken) {
         throw new Error('Не удалось открыть сессию.')
       }

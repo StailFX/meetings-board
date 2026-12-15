@@ -353,7 +353,7 @@ function Board({
   const taskId = detailId(context.route)
   const { signal } = context
   const [tasks, setTasks] = useState<readonly Task[] | undefined>(context.initialTasks)
-  const [readError, setReadError] = useState(false)
+  const [readError, setReadError] = useState<{ message: string; unauthorized: boolean } | null>(null)
   const request = useRef(0)
   const active = useRef(false)
   const saving = useRef(false)
@@ -371,10 +371,24 @@ function Board({
       const result = taskId ? (task ? [task] : []) : await services.listTasks({}, signal)
       if (request.current === requestId) {
         setTasks(result)
-        setReadError(false)
+        setReadError(null)
       }
-    } catch {
-      if (request.current === requestId) setReadError(true)
+    } catch (error) {
+      if (request.current === requestId) {
+        const status =
+          error && typeof error === 'object' && 'status' in error
+            ? (error as { status?: unknown }).status
+            : undefined
+        const unauthorized =
+          status === 401 ||
+          (error instanceof Error && /сессия истекла|войдите|требуется вход/i.test(error.message))
+        setReadError({
+          unauthorized,
+          message: unauthorized
+            ? 'Войдите в команду, чтобы увидеть поручения.'
+            : 'Не удалось загрузить поручения.',
+        })
+      }
     }
   }, [services, signal, taskId])
 
@@ -471,7 +485,22 @@ function Board({
       )}
       {readError && (
         <FeedbackBanner className="rb-panel rb-feedback" $error={true} role="alert">
-          Не удалось загрузить поручения.
+          {readError.message}
+          {readError.unauthorized && !context.embedded && (
+            <Button
+              as="a"
+              className="rb-button"
+              variant="primary"
+              href={
+                window.location.hostname === 'ift-1.brojs.ru' ||
+                window.location.hostname === 'static.brojs.ru'
+                  ? '/les#/login'
+                  : '/login'
+              }
+            >
+              Войти
+            </Button>
+          )}
           <Button
             type="button"
             className="rb-button rb-secondary"
