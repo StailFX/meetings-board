@@ -86,6 +86,11 @@ export const boardGlobalStyles = css`
     z-index: 15;
   }
 
+  .replica-board .rb-card:focus-within,
+  .replica-board .rb-card:has([aria-expanded='true']) {
+    content-visibility: visible;
+  }
+
   .replica-board .rb-card:has([aria-expanded='true']) {
     z-index: 10;
     opacity: 1;

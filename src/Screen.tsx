@@ -1,5 +1,5 @@
 import { Button, Select, TextArea } from '@replica/ui'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   boardSections,
   columns,
@@ -130,6 +130,10 @@ export type StandaloneBoardProps = {
 
 const actors = ['Анна', 'Олег', 'Редактор']
 const actorKey = 'replica.shell.actor.v1'
+const statusLabels = Object.fromEntries(columns.map(column => [column.status, column.label])) as Record<
+  Task['status'],
+  string
+>
 
 function initialFor(name: string) {
   const trimmed = name.trim()
@@ -491,17 +495,27 @@ function Board({
 
   const effectiveTrackerCopy = trackerCopyEnabled && storeTrackerCopyEnabled
   const working = Boolean(busyTaskId)
+  const effectiveDate = isIsoDate(context.asOfDate) ? context.asOfDate : todayIsoDate()
+  const updateRef = useRef(update)
+  updateRef.current = update
+  const handleTaskUpdate = useCallback((task: Task, patch: TaskPatch, message: string) => {
+    void updateRef.current(task, patch, message)
+  }, [])
 
-  const taskCard = (task: Task) => (
-    <TaskCard
-      key={task.id}
-      task={task}
-      context={context}
-      locked={working}
-      detail={Boolean(taskId)}
-      trackerCopyEnabled={effectiveTrackerCopy}
-      onUpdate={(patch, message) => void update(task, patch, message)}
-    />
+  const taskCard = useCallback(
+    (task: Task) => (
+      <TaskCard
+        key={task.id}
+        task={task}
+        context={context}
+        effectiveDate={effectiveDate}
+        locked={working}
+        detail={Boolean(taskId)}
+        trackerCopyEnabled={effectiveTrackerCopy}
+        onTaskUpdate={handleTaskUpdate}
+      />
+    ),
+    [context, effectiveDate, effectiveTrackerCopy, handleTaskUpdate, taskId, working],
   )
 
   return (
@@ -587,6 +601,12 @@ function BoardColumns({
     task => (!meeting || task.meetingId === meeting) && (!assignee || samePersonName(task.assignee, assignee)),
   )
   const sections = boardSections(visible)
+  const [fullBoard, setFullBoard] = useState(() => visible.length <= 16)
+
+  useEffect(() => {
+    if (fullBoard) return
+    startTransition(() => setFullBoard(true))
+  }, [fullBoard])
 
   if (!tasks.length) {
     return (
@@ -595,6 +615,9 @@ function BoardColumns({
       </Panel>
     )
   }
+
+  const pendingCards = fullBoard ? sections.pending : sections.pending.slice(0, 5)
+  const rejectedCards = fullBoard ? sections.rejected : sections.rejected.slice(0, 2)
 
   return (
     <>
@@ -655,36 +678,39 @@ function BoardColumns({
             </SectionTitle>
             {sections.pending.length ? (
               <PendingCardsGrid className="rb-pending-cards">
-                {sections.pending.map(renderCard)}
+                {pendingCards.map(renderCard)}
               </PendingCardsGrid>
             ) : (
               <MutedText className="rb-muted">Сейчас нет запросов на подтверждение.</MutedText>
             )}
           </PendingDeck>
           <ColumnsGrid className="rb-columns">
-            {columns.map(({ status, label }) => (
-              <LaneColumn
-                key={status}
-                className={`rb-column rb-column-${status}`}
-                data-status={status}
-                aria-label={label}
-              >
-                <SectionTitle className="rb-section-title">
-                  <LaneDot
-                    className={`rb-lane-dot rb-lane-dot-${status}`}
-                    $tone={status}
-                    aria-hidden="true"
-                  />
-                  <span>{label}</span>
-                  <CountBadge className="rb-count">{sections[status].length}</CountBadge>
-                </SectionTitle>
-                {sections[status].length ? (
-                  sections[status].map(renderCard)
-                ) : (
-                  <ColumnEmpty className="rb-muted rb-column-empty">Нет поручений</ColumnEmpty>
-                )}
-              </LaneColumn>
-            ))}
+            {columns.map(({ status, label }) => {
+              const laneCards = fullBoard ? sections[status] : sections[status].slice(0, 4)
+              return (
+                <LaneColumn
+                  key={status}
+                  className={`rb-column rb-column-${status}`}
+                  data-status={status}
+                  aria-label={label}
+                >
+                  <SectionTitle className="rb-section-title">
+                    <LaneDot
+                      className={`rb-lane-dot rb-lane-dot-${status}`}
+                      $tone={status}
+                      aria-hidden="true"
+                    />
+                    <span>{label}</span>
+                    <CountBadge className="rb-count">{sections[status].length}</CountBadge>
+                  </SectionTitle>
+                  {sections[status].length ? (
+                    laneCards.map(renderCard)
+                  ) : (
+                    <ColumnEmpty className="rb-muted rb-column-empty">Нет поручений</ColumnEmpty>
+                  )}
+                </LaneColumn>
+              )
+            })}
           </ColumnsGrid>
           {sections.rejected.length > 0 && (
             <RejectedDeck className="rb-panel rb-rejected" aria-label="Отклонённые назначения">
@@ -694,7 +720,7 @@ function BoardColumns({
                 <CountBadge className="rb-count">{sections.rejected.length}</CountBadge>
               </SectionTitle>
               <PendingCardsGrid className="rb-pending-cards">
-                {sections.rejected.map(renderCard)}
+                {rejectedCards.map(renderCard)}
               </PendingCardsGrid>
             </RejectedDeck>
           )}
@@ -793,28 +819,36 @@ function AssignmentControl({ context, currentId, locked, onAssign }: {
   )
 }
 
-export function TaskCard({
+export const TaskCard = memo(function TaskCard({
   task,
   context,
+  effectiveDate: providedEffectiveDate,
   detail,
   locked,
   trackerCopyEnabled = true,
   onUpdate,
+  onTaskUpdate,
 }: {
   task: Task
   context: BoardContext
+  effectiveDate?: string
   detail: boolean
   locked: boolean
   trackerCopyEnabled?: boolean
-  onUpdate: (patch: TaskPatch, message: string) => void
+  onUpdate?: (patch: TaskPatch, message: string) => void
+  onTaskUpdate?: (task: Task, patch: TaskPatch, message: string) => void
 }) {
   const dispatch = useBoardDispatch()
-  const copiedTaskId = useBoardSelector(selectCopiedTaskId)
-  const copied = copiedTaskId === task.id
+  const copied = useBoardSelector(state => selectCopiedTaskId(state) === task.id)
   const [manualCopy, setManualCopy] = useState(false)
   const copyTimer = useRef<number>()
 
   useEffect(() => () => window.clearTimeout(copyTimer.current), [])
+
+  const applyUpdate = (patch: TaskPatch, message: string) => {
+    if (onTaskUpdate) onTaskUpdate(task, patch, message)
+    else onUpdate?.(patch, message)
+  }
 
   const { auth, actor } = context
   const manager = auth?.role === 'owner' || auth?.role === 'lead'
@@ -830,8 +864,8 @@ export function TaskCard({
     ? 'Ожидает принятия'
     : rejected
       ? 'Назначение отклонено'
-      : columns.find(column => column.status === task.status)?.label
-  const effectiveDate = isIsoDate(context.asOfDate) ? context.asOfDate : todayIsoDate()
+      : statusLabels[task.status]
+  const effectiveDate = providedEffectiveDate ?? (isIsoDate(context.asOfDate) ? context.asOfDate : todayIsoDate())
   const overdue =
     !pending && !rejected && task.status !== 'done' && isIsoDate(task.dueDate) && task.dueDate < effectiveDate
 
@@ -922,7 +956,7 @@ export function TaskCard({
               type="button"
               disabled={locked}
               iconLeft={<BoardIcon name="check" />}
-              onClick={() => onUpdate({ assignmentState: 'accepted' }, 'Поручение принято')}
+              onClick={() => applyUpdate({ assignmentState: 'accepted' }, 'Поручение принято')}
             >
               Принять поручение
             </Button>
@@ -932,7 +966,7 @@ export function TaskCard({
               type="button"
               disabled={locked}
               iconLeft={<BoardIcon name="decline" />}
-              onClick={() => onUpdate({ assignmentState: 'rejected' }, 'Назначение отклонено')}
+              onClick={() => applyUpdate({ assignmentState: 'rejected' }, 'Назначение отклонено')}
             >
               Отклонить
             </Button>
@@ -954,7 +988,7 @@ export function TaskCard({
             iconLeft={<BoardIcon name={task.status === 'done' ? 'reset' : task.status === 'todo' ? 'start' : 'check'} />}
             type="button"
             disabled={locked}
-            onClick={() => onUpdate({ status: next }, action.feedback)}
+            onClick={() => applyUpdate({ status: next }, action.feedback)}
           >
             {action.label}
           </Button>
@@ -965,7 +999,7 @@ export function TaskCard({
             context={context}
             currentId={task.assigneeUserId}
             locked={locked}
-            onAssign={assigneeUserId => onUpdate({ assigneeUserId }, 'Поручение отправлено на принятие')}
+            onAssign={assigneeUserId => applyUpdate({ assigneeUserId }, 'Поручение отправлено на принятие')}
           />
         )}
         {task.source && <SourceLink source={task.source} navigation={context} />}
@@ -998,4 +1032,4 @@ export function TaskCard({
       )}
     </TaskCardSurface>
   )
-}
+})
