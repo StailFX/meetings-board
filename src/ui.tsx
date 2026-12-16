@@ -698,6 +698,12 @@ export const TaskCardSurface = styled('article', transient)<{
   display: flex;
   flex-direction: column;
   container: task / inline-size;
+  ${({ $detail }) =>
+    !$detail &&
+    css`
+      content-visibility: auto;
+      contain-intrinsic-size: auto 210px;
+    `}
   padding: ${({ $detail }) => ($detail ? 'clamp(16px, 3vw, 24px)' : '16px')};
   max-width: ${({ $detail }) => ($detail ? '780px' : 'none')};
   background: ${({ theme }) => theme.surface};
