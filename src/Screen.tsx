@@ -359,6 +359,8 @@ function Board({
   const request = useRef(0)
   const active = useRef(false)
   const saving = useRef(false)
+  const writing = useRef(false)
+  const ownWrite = useRef<TaskChange | null>(null)
 
   useEffect(() => {
     dispatch(setTrackerCopyEnabled(trackerCopyEnabled))
@@ -398,15 +400,34 @@ function Board({
     if (signal?.aborted) return
 
     active.current = true
-    void reload()
-    const unsubscribe = services.subscribe?.('task', () => {
-      // The write path already reconciles in finally, including on conflict.
-      if (!saving.current) void reload()
+    let foregroundRead: { seq: number; promise: Promise<void> } | undefined
+    const startForeground = () => {
+      const promise = reload()
+      const current = { seq: request.current, promise }
+      foregroundRead = current
+      void promise.finally(() => {
+        if (foregroundRead === current) foregroundRead = undefined
+      })
+    }
+    startForeground()
+    const unsubscribe = services.subscribe?.('task', change => {
+      // The write path reconciles in finally after updateTask settles.
+      if (writing.current) return
+      if (
+        change &&
+        ownWrite.current &&
+        change.id === ownWrite.current.id &&
+        change.revision === ownWrite.current.revision
+      ) {
+        ownWrite.current = null
+        return
+      }
+      void reload()
     })
-    let foregroundRead: Promise<void> | undefined
     const refreshVisible = () => {
-      if (document.visibilityState !== 'visible' || saving.current || foregroundRead) return
-      foregroundRead = reload().finally(() => { foregroundRead = undefined })
+      if (document.visibilityState !== 'visible' || saving.current) return
+      if (foregroundRead && foregroundRead.seq === request.current) return
+      startForeground()
     }
     window.addEventListener('focus', refreshVisible)
     document.addEventListener('visibilitychange', refreshVisible)
@@ -415,6 +436,7 @@ function Board({
 
       active.current = false
       request.current++
+      ownWrite.current = null
       unsubscribe?.()
       window.removeEventListener('focus', refreshVisible)
       document.removeEventListener('visibilitychange', refreshVisible)
@@ -429,15 +451,25 @@ function Board({
   async function update(task: Task, patch: TaskPatch, message: string) {
     if (!active.current || saving.current) return
     saving.current = true
+    writing.current = true
+    ownWrite.current = null
     dispatch(setBusyTaskId(task.id))
     dispatch(clearStatusMessage())
     try {
-      await services.updateTask({
+      const result = await services.updateTask({
         taskId: task.id,
         expectedRevision: task.revision,
         requestId: newRequestId(),
         patch,
       })
+      if (
+        result &&
+        typeof result === 'object' &&
+        'revision' in result &&
+        typeof (result as { revision?: unknown }).revision === 'number'
+      ) {
+        ownWrite.current = { id: task.id, revision: (result as { revision: number }).revision }
+      }
       if (active.current) dispatch(setStatusMessage({ text: message }))
     } catch (error) {
       if (active.current) dispatch(
@@ -450,6 +482,7 @@ function Board({
         }),
       )
     } finally {
+      writing.current = false
       await reload()
       saving.current = false
       dispatch(setBusyTaskId(null))
