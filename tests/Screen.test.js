@@ -342,3 +342,77 @@ test('refocus and visibility share one pending refresh', async () => {
   })
   expect(listTasks).toHaveBeenCalledTimes(2)
 })
+
+test('superseded slow focus read does not block a later focus refresh', async () => {
+  let listener
+  let resolveSlow
+  const listTasks = jest.fn()
+    .mockResolvedValueOnce([pending])
+    .mockImplementationOnce(() => new Promise(resolve => { resolveSlow = resolve }))
+    .mockResolvedValueOnce([{ ...pending, title: 'Обновлено событием' }])
+    .mockResolvedValueOnce([{ ...pending, title: 'Обновлено при возврате' }])
+  show([], {}, {
+    listTasks,
+    subscribe: (_entity, cb) => {
+      listener = cb
+      return () => {}
+    },
+  })
+  await screen.findByRole('heading', { name: pending.title })
+
+  // Start slow focus read (#2)
+  act(() => { window.dispatchEvent(new Event('focus')) })
+  expect(listTasks).toHaveBeenCalledTimes(2)
+
+  // Entity change supersedes slow read (#3)
+  await act(async () => { listener?.() })
+  expect(await screen.findByRole('heading', { name: 'Обновлено событием' })).toBeTruthy()
+
+  // New focus while #2 is still unsettled must still trigger #4
+  await act(async () => { window.dispatchEvent(new Event('focus')) })
+  expect(listTasks).toHaveBeenCalledTimes(4)
+  expect(await screen.findByRole('heading', { name: 'Обновлено при возврате' })).toBeTruthy()
+
+  // Stale #2 settling late must not overwrite newer state
+  await act(async () => { resolveSlow([pending]) })
+  expect(screen.getByRole('heading', { name: 'Обновлено при возврате' })).toBeTruthy()
+})
+
+test('external task event during post-save reload is not dropped while self-write echo is ignored', async () => {
+  let listener
+  let resolvePostSaveReload
+  const accepted = { ...pending, assignmentState: 'accepted', revision: 2 }
+  const externalUpdated = { ...inProgress, title: 'Изменено в другой вкладке', revision: 2 }
+  const listTasks = jest.fn()
+    .mockResolvedValueOnce([pending, inProgress])
+    .mockImplementationOnce(() => new Promise(resolve => { resolvePostSaveReload = resolve }))
+    .mockResolvedValueOnce([accepted, externalUpdated])
+  const updateTask = jest.fn(async () => accepted)
+  show([], {}, {
+    listTasks,
+    updateTask,
+    subscribe: (_entity, cb) => {
+      listener = cb
+      return () => {}
+    },
+  })
+  await screen.findByRole('heading', { name: pending.title })
+
+  await act(async () => {
+    fireEvent.click(card(pending.title).getByRole('button', { name: 'Принять поручение' }))
+  })
+  expect(listTasks).toHaveBeenCalledTimes(2)
+
+  // Self-write BroadcastChannel echo matching id + revision should not trigger extra read
+  act(() => { listener?.({ id: accepted.id, revision: accepted.revision }) })
+  expect(listTasks).toHaveBeenCalledTimes(2)
+
+  // External change arriving while post-save reload is still in flight must trigger a fresh read (#3)
+  await act(async () => {
+    listener?.({ id: inProgress.id, revision: 2 })
+  })
+  expect(listTasks).toHaveBeenCalledTimes(3)
+
+  await act(async () => { resolvePostSaveReload([accepted, inProgress]) })
+  expect(await screen.findByRole('heading', { name: 'Изменено в другой вкладке' })).toBeTruthy()
+})
