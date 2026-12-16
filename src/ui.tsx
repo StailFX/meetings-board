@@ -207,7 +207,7 @@ export const BoardSection = styled('section', transient)<{ $embedded?: boolean }
   }
 
   h1 {
-    font-size: clamp(30px, 4vw, 44px);
+    font-size: var(--replica-page-title, clamp(26px, 2.5vw, 32px));
     font-weight: 700;
     line-height: 1.12;
     letter-spacing: -0.045em;
@@ -346,7 +346,8 @@ export const FilterToolbar = styled.div`
   border: 1px solid rgba(16, 63, 54, 0.1);
   border-radius: 16px;
   box-shadow: ${({ theme }) => theme.shadows.sm};
-  animation: ${rbFadeIn} 220ms ease-out;
+  .rs-stage & { animation: none; }
+  animation: ${rbFadeIn} 160ms ease-out;
 
   @container board (max-width: 800px) {
     padding: 16px;
@@ -461,7 +462,8 @@ const panelBase = css`
   border-radius: 16px;
   padding: 24px;
   margin-bottom: 20px;
-  animation: ${rbFadeIn} 220ms ease-out;
+  .rs-stage & { animation: none; }
+  animation: ${rbFadeIn} 160ms ease-out;
 
   @container board (max-width: 600px) {
     padding: 16px;
@@ -583,6 +585,18 @@ export const PendingDeck = styled.section`
     background: ${({ theme }) => theme.surface};
   }
 
+  &:has(> .rb-muted) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    padding-block: 12px;
+    background: transparent;
+    .rb-section-title, .rb-muted { margin: 0; }
+    .rb-section-title { font-size: 16px; }
+    .rb-muted { font-size: 14px; }
+  }
+
   .rb-pending-cards { grid-template-columns: minmax(0, 1fr); }
 
   @container board (min-width: 980px) {
@@ -652,7 +666,8 @@ export const LaneColumn = styled.section`
   border: 1px solid rgba(16, 63, 54, 0.08);
   border-radius: 16px;
   min-width: 0;
-  animation: ${rbFadeIn} 220ms ease-out;
+  .rs-stage & { animation: none; }
+  animation: ${rbFadeIn} 160ms ease-out;
 
   .rb-section-title {
     grid-column: 1 / -1;
@@ -691,7 +706,7 @@ export const TaskCardSurface = styled('article', transient)<{
   border-radius: ${({ $detail }) => ($detail ? '16px' : '13px')};
   box-shadow: ${({ theme, $detail }) => ($detail ? theme.shadows.detail : theme.shadows.card)};
   opacity: ${({ $rejected }) => ($rejected ? 0.92 : 1)};
-  transition: box-shadow 180ms ease, border-color 180ms ease;
+  transition: box-shadow 120ms ease, border-color 120ms ease;
 
   &:focus-within,
   &:hover {
