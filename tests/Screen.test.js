@@ -331,3 +331,14 @@ test('treats assignee names case-insensitively for pending actions and assignee 
   expect(screen.getByRole('heading', { name: lowerAccepted.title })).toBeTruthy()
   expect(screen.queryByRole('heading', { name: inProgress.title })).toBeNull()
 })
+
+test('refocus and visibility share one pending refresh', async () => {
+  const listTasks = jest.fn(async () => [pending])
+  show([], {}, {listTasks})
+  await screen.findByRole('heading', {name:pending.title})
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('focus'))
+  })
+  expect(listTasks).toHaveBeenCalledTimes(2)
+})

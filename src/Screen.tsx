@@ -399,20 +399,25 @@ function Board({
 
     active.current = true
     void reload()
-    const unsubscribe = services.subscribe?.('task', reload)
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void reload()
+    const unsubscribe = services.subscribe?.('task', () => {
+      // The write path already reconciles in finally, including on conflict.
+      if (!saving.current) void reload()
+    })
+    let foregroundRead: Promise<void> | undefined
+    const refreshVisible = () => {
+      if (document.visibilityState !== 'visible' || saving.current || foregroundRead) return
+      foregroundRead = reload().finally(() => { foregroundRead = undefined })
     }
-    window.addEventListener('focus', reload)
-    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', refreshVisible)
+    document.addEventListener('visibilitychange', refreshVisible)
     function disconnect() {
       if (!active.current) return
 
       active.current = false
       request.current++
       unsubscribe?.()
-      window.removeEventListener('focus', reload)
-      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', refreshVisible)
+      document.removeEventListener('visibilitychange', refreshVisible)
     }
     signal?.addEventListener('abort', disconnect, { once: true })
     return () => {
