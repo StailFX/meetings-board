@@ -142,6 +142,17 @@ export function createStandBoard(getActor: () => string, apiBaseUrl?: string): B
         throw error
       }
     },
+    async createTask(command) {
+      const created = requireTask(await taskRequest('/tasks', {
+        ...command, actor: getActor(),
+      }))
+      if (typeof BroadcastChannel !== 'undefined') {
+        const sender = new BroadcastChannel(channelName)
+        try { sender.postMessage({ entity: 'task', id: created.id, revision: created.revision }) }
+        finally { sender.close() }
+      }
+      return created
+    },
     async updateTask({ taskId, expectedRevision, requestId, patch }) {
       const updated = requireTask(await taskRequest('/tasks/' + encodeURIComponent(taskId), {
         expectedRevision, requestId, actor: getActor(), patch,

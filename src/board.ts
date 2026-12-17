@@ -7,6 +7,19 @@ export type TaskSource = {
   sourceRevisionId?: string | null
 }
 
+export type TaskActivityItem = {
+  at: string
+  actor: string
+  type: string
+  detail?: string
+}
+
+export type ExternalRef = {
+  provider?: string | null
+  key?: string | null
+  url?: string | null
+}
+
 export type Task = {
   id: string
   meetingId: string
@@ -17,16 +30,42 @@ export type Task = {
   proposedBy?: string
   dueDate?: string | null
   quote?: string | null
+  notes?: string | null
+  rejectionReason?: string | null
+  archived?: boolean
+  externalRef?: ExternalRef | null
+  activity?: TaskActivityItem[]
   status: TaskStatus
   assignmentState?: AssignmentState
   revision: number
   source?: TaskSource | null
 }
 
-export type TaskPatch =
-  | { assignmentState: 'accepted' | 'rejected'; status?: never; assigneeUserId?: never }
-  | { status: TaskStatus; assignmentState?: never; assigneeUserId?: never }
-  | { assigneeUserId: string; assignmentState?: never; status?: never }
+export type TaskPatch = {
+  assignmentState?: 'accepted' | 'rejected'
+  rejectionReason?: string | null
+  status?: TaskStatus
+  assigneeUserId?: string
+  title?: string
+  dueDate?: string | null
+  notes?: string | null
+  archived?: boolean
+  externalRef?: ExternalRef | null
+}
+
+export type TaskCreateCommand = {
+  requestId: string
+  title: string
+  assignee?: string | null
+  assigneeUserId?: string | null
+  dueDate?: string | null
+  notes?: string | null
+  meetingId?: string | null
+  meetingTitle?: string | null
+  segmentId?: string | null
+  quote?: string | null
+  externalRef?: ExternalRef | null
+}
 
 export type TaskCommand = {
   taskId: string
@@ -40,6 +79,7 @@ export type TaskChange = { id: string; revision: number }
 export type BoardServices<Change = TaskChange> = {
   listTasks(filters: { meetingId?: string; assignee?: string }, signal?: AbortSignal): Promise<readonly Task[]>
   getTask(taskId: string, signal?: AbortSignal): Promise<Task | null | undefined>
+  createTask?(command: TaskCreateCommand): Promise<Task>
   updateTask(command: TaskCommand): Promise<unknown>
   subscribe?(entity: 'task', onChange: (change: Change) => void): () => void
 }
@@ -50,6 +90,16 @@ export const columns = [
   { status: 'done', label: 'Готово' },
 ] as const
 
+export const allowedTransitions: Record<TaskStatus, readonly TaskStatus[]> = {
+  todo: ['in_progress', 'done'],
+  in_progress: ['todo', 'done'],
+  done: ['in_progress'],
+}
+
+export function canMoveTaskStatus(from: TaskStatus, to: TaskStatus): boolean {
+  return from !== to && allowedTransitions[from].includes(to)
+}
+
 export const nextStatus: Record<TaskStatus, TaskStatus> = { todo: 'in_progress', in_progress: 'done', done: 'in_progress' }
 
 export const statusActions: Record<TaskStatus, { label: string; feedback: string }> = {
@@ -59,10 +109,14 @@ export const statusActions: Record<TaskStatus, { label: string; feedback: string
 }
 
 export function boardSections(tasks: readonly Task[]) {
-  const sections: Record<TaskStatus | 'pending' | 'rejected', Task[]> = {
-    pending: [], todo: [], in_progress: [], done: [], rejected: [],
+  const sections: Record<TaskStatus | 'pending' | 'rejected' | 'archived', Task[]> = {
+    pending: [], todo: [], in_progress: [], done: [], rejected: [], archived: [],
   }
   for (const task of tasks) {
+    if (task.archived) {
+      sections.archived.push(task)
+      continue
+    }
     const state = task.assignmentState
     sections[state === 'pending' || state === 'rejected' ? state : task.status].push(task)
   }
@@ -109,13 +163,30 @@ export function applyTaskUpdate(task: Task, command: TaskCommand, actor: string 
     if (task.assignmentState !== 'pending') {
       throw new Error('Поручение больше не ожидает ответа.')
     }
-    return { ...task, assignmentState: patch.assignmentState, revision: task.revision + 1 }
+    return {
+      ...task,
+      assignmentState: patch.assignmentState,
+      rejectionReason: patch.assignmentState === 'rejected' ? (patch.rejectionReason ?? null) : null,
+      revision: task.revision + 1,
+    }
   }
 
-  if (task.assignmentState === 'pending' || task.assignmentState === 'rejected' || nextStatus[task.status] !== patch.status) {
-    throw new Error('Этот переход недоступен для текущего статуса поручения.')
+  if (patch.status !== undefined) {
+    if (task.assignmentState === 'pending' || task.assignmentState === 'rejected' || !canMoveTaskStatus(task.status, patch.status)) {
+      throw new Error('Этот переход недоступен для текущего статуса поручения.')
+    }
+    return { ...task, status: patch.status, revision: task.revision + 1 }
   }
-  return { ...task, status: patch.status, revision: task.revision + 1 }
+
+  return {
+    ...task,
+    ...(patch.title !== undefined ? { title: patch.title } : {}),
+    ...(patch.dueDate !== undefined ? { dueDate: patch.dueDate } : {}),
+    ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
+    ...(patch.archived !== undefined ? { archived: patch.archived } : {}),
+    ...(patch.externalRef !== undefined ? { externalRef: patch.externalRef } : {}),
+    revision: task.revision + 1,
+  }
 }
 
 export function sourcePath(source: TaskSource) {

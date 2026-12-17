@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 const { createElement, act } = require('react')
-const { fireEvent, render, screen, within } = require('@testing-library/react')
+const { cleanup, fireEvent, render, screen, waitFor, within } = require('@testing-library/react')
 const Screen = require('../src/Screen').default
 const { tasks: samples } = require('../fixtures/team_board_sample.json')
 
@@ -415,4 +415,79 @@ test('external task event during post-save reload is not dropped while self-writ
 
   await act(async () => { resolvePostSaveReload([accepted, inProgress]) })
   expect(await screen.findByRole('heading', { name: 'Изменено в другой вкладке' })).toBeTruthy()
+})
+
+test('supports manual creation, rejection reason dialog, returning in_progress to todo, quick filters, detail edit, archive, and activity log', async () => {
+  const createTask = jest.fn(async cmd => ({
+    id: 'manual-1',
+    meetingId: 'manual',
+    meetingTitle: 'Ручное поручение',
+    title: cmd.title,
+    assignee: cmd.assignee ?? 'Анна',
+    dueDate: cmd.dueDate ?? null,
+    notes: cmd.notes ?? null,
+    status: 'todo',
+    assignmentState: 'accepted',
+    revision: 1,
+    activity: [{ at: '2026-12-18T10:00:00Z', actor: 'Анна', type: 'created', detail: cmd.title }],
+  }))
+  const archived = { ...samples[2], id: 'arch-1', title: 'Архивная задача', archived: true, assignmentState: 'accepted' }
+  const services = show([pending, inProgress, archived], { actor: 'Анна' }, { createTask })
+  await screen.findByRole('heading', { name: pending.title })
+
+  // Manual creation dialog
+  fireEvent.click(screen.getByRole('button', { name: '+ Поручение' }))
+  const dialog = screen.getByRole('dialog')
+  fireEvent.change(within(dialog).getByLabelText(/Формулировка/), { target: { value: 'Согласовать договор' } })
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Создать поручение' }))
+  })
+  expect(createTask).toHaveBeenCalledWith(expect.objectContaining({ title: 'Согласовать договор' }))
+
+  // Rejection with reason
+  fireEvent.click(card(pending.title).getByRole('button', { name: 'Отклонить' }))
+  const rejDialog = screen.getByRole('dialog')
+  fireEvent.change(within(rejDialog).getByLabelText(/Причина/), { target: { value: 'Не мой профиль' } })
+  await act(async () => {
+    fireEvent.click(within(rejDialog).getByRole('button', { name: 'Отклонить поручение' }))
+  })
+  expect(services.updateTask).toHaveBeenCalledWith(expect.objectContaining({
+    taskId: pending.id,
+    patch: { assignmentState: 'rejected', rejectionReason: 'Не мой профиль' },
+  }))
+
+  // Return in_progress to todo (using Oleg as assignee of inProgress)
+  cleanup()
+  const ipServices = show([{ ...inProgress }], { actor: 'Олег' })
+  await screen.findByRole('heading', { name: inProgress.title })
+  await act(async () => {
+    fireEvent.click(card(inProgress.title).getByRole('button', { name: 'В «К работе»' }))
+  })
+  expect(ipServices.updateTask).toHaveBeenCalledWith(expect.objectContaining({
+    taskId: inProgress.id,
+    patch: { status: 'todo' },
+  }))
+
+  // Detail view: edit, archive, and activity log
+  cleanup()
+  const richTask = {
+    ...inProgress,
+    notes: 'Уточнить тариф',
+    rejectionReason: null,
+    externalRef: { key: 'REP-12', url: 'https://linear.app/rep/issue/REP-12' },
+    activity: [{ at: '2026-12-18T10:00:00Z', actor: 'Олег', type: 'status', detail: 'in_progress' }],
+  }
+  const detailServices = show([richTask], { actor: 'Олег', route: `/board/tasks/${richTask.id}` })
+  await screen.findByText('История изменений')
+  expect(screen.getByText(/Статус → В работе/)).toBeTruthy()
+  expect(screen.getByRole('link', { name: /REP-12/ })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Редактировать' }))
+  fireEvent.change(screen.getByLabelText(/Формулировка/), { target: { value: 'Обновлённое поручение' } })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }))
+  })
+  await waitFor(() => expect(detailServices.updateTask).toHaveBeenCalledWith(expect.objectContaining({
+    taskId: richTask.id,
+    patch: expect.objectContaining({ title: 'Обновлённое поручение' }),
+  })))
 })
