@@ -649,7 +649,7 @@ export const ColumnsGrid = styled.div`
   }
 `
 
-export const LaneColumn = styled.section`
+export const LaneColumn = styled('section', transient)<{ $dragOver?: boolean }>`
   display: grid;
 
   @container board (min-width: 620px) and (max-width: 920px) {
@@ -662,18 +662,161 @@ export const LaneColumn = styled.section`
   align-content: start;
   gap: 12px;
   padding: 16px;
-  background: ${({ theme }) => theme.lane};
-  border: 1px solid rgba(16, 63, 54, 0.08);
+  background: ${({ theme, $dragOver }) => ($dragOver ? '#e6f1e6' : theme.lane)};
+  border: 1px solid ${({ $dragOver }) => ($dragOver ? '#2b7548' : 'rgba(16, 63, 54, 0.08)')};
   border-radius: 16px;
   min-width: 0;
   .rs-stage & { animation: none; }
   animation: ${rbFadeIn} 160ms ease-out;
+  transition: background 140ms ease, border-color 140ms ease;
 
   .rb-section-title {
     grid-column: 1 / -1;
     padding-bottom: 12px;
     border-bottom: 1px solid rgba(16, 63, 54, 0.08);
   }
+`
+
+export const QuickFilterBar = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+
+  button {
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 5px 12px;
+    border-radius: 999px;
+    border: 1px solid #d1dcd0;
+    background: #ffffff;
+    color: #2c433b;
+    cursor: pointer;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+
+  button[aria-pressed='true'] {
+    background: #13463c;
+    border-color: #13463c;
+    color: #f6faf6;
+  }
+
+  button:focus-visible {
+    outline: 2px solid #2b7548;
+    outline-offset: 2px;
+  }
+`
+
+export const HeaderRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+`
+
+export const ReasonBox = styled.p`
+  margin: 0 0 10px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: #fdf3ee;
+  border: 1px solid #f0cfc0;
+  color: #7b2d18;
+  font-size: 13px;
+  line-height: 1.45;
+`
+
+export const NotePreview = styled.p`
+  margin: 0 0 10px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: #f5f8f4;
+  border: 1px solid #dfe8de;
+  color: #2f463d;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+`
+
+export const ExternalBadge = styled.a`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #eef4ec;
+  border: 1px solid #cfe0cb;
+  color: #16493e;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+
+  &:hover {
+    background: #e1ede0;
+  }
+`
+
+export const ActivitySection = styled.section`
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(16, 63, 54, 0.1);
+  display: grid;
+  gap: 10px;
+
+  h4 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: ${({ theme }) => theme.muted};
+  }
+`
+
+export const ActivityList = styled.ol`
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px 12px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: #f8faf7;
+    border: 1px solid #e6ede5;
+    font-size: 13px;
+    color: #223830;
+  }
+
+  time {
+    font-size: 12px;
+    color: ${({ theme }) => theme.muted};
+  }
+`
+
+export const EditFormGrid = styled.form`
+  display: grid;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 14px;
+  border-radius: 12px;
+  background: #f8faf7;
+  border: 1px solid #dbe5da;
+`
+
+export const FormRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 `
 
 export const ColumnEmpty = styled.p`

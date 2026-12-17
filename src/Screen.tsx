@@ -1,7 +1,8 @@
-import { Button, Select, TextArea } from '@replica/ui'
+import { Button, ButtonBase, ConfirmDialog, DatePicker, Dialog, SearchField, Select, TextArea, TextField } from '@replica/ui'
 import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   boardSections,
+  canMoveTaskStatus,
   columns,
   isIsoDate,
   nextStatus,
@@ -12,8 +13,11 @@ import {
   uniqueAssignees,
   type BoardServices,
   type Task,
+  type TaskActivityItem,
   type TaskChange,
+  type TaskCreateCommand,
   type TaskPatch,
+  type TaskStatus,
 } from './board'
 import { resolveBooleanFeature, resolveSafeApiBaseUrl, resolveSafeHomeHref } from './brojsRuntime'
 import { type Assignee, createStandBoard, loadAssignees, readSessionValue, saveSessionValue, standaloneHref } from './standBoard'
@@ -38,6 +42,8 @@ import {
 } from './store'
 import { BoardEmotionProvider } from './theme'
 import {
+  ActivityList,
+  ActivitySection,
   ActorControl,
   ActorLabel,
   ActorLabelText,
@@ -56,22 +62,29 @@ import {
   ColumnsGrid,
   CountBadge,
   DueDate,
+  EditFormGrid,
   EmptyPanel,
+  ExternalBadge,
   Eyebrow,
   FeedbackBanner,
   FilterField,
   FilterLabel,
   FilterMeta,
   FilterToolbar,
+  FormRow,
+  HeaderRow,
   LaneColumn,
   LaneDot,
   MutedSpan,
   MutedText,
+  NotePreview,
   Panel,
   PendingCardsGrid,
   PendingDeck,
   PendingNote,
+  QuickFilterBar,
   QuoteBlock,
+  ReasonBox,
   RejectedDeck,
   SectionTitle,
   SkeletonButton,
@@ -134,6 +147,51 @@ const statusLabels = Object.fromEntries(columns.map(column => [column.status, co
   Task['status'],
   string
 >
+
+const activityTimeFormat = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+})
+
+function formatActivityTime(iso: string) {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? iso : activityTimeFormat.format(date)
+}
+
+function describeActivity(item: TaskActivityItem): string {
+  switch (item.type) {
+    case 'published':
+      return 'Опубликовано из протокола'
+    case 'created':
+      return 'Создано вручную'
+    case 'accepted':
+      return 'Принято в работу'
+    case 'rejected':
+      return item.detail ? `Отклонено: ${item.detail}` : 'Назначение отклонено'
+    case 'status': {
+      const label = item.detail && item.detail in statusLabels ? statusLabels[item.detail as TaskStatus] : item.detail
+      return `Статус → ${label ?? ''}`
+    }
+    case 'reassigned':
+      return item.detail ? `Переназначено на ${item.detail}` : 'Переназначено'
+    case 'edited':
+      return item.detail ? `Изменено: ${item.detail}` : 'Изменены детали'
+    case 'archived':
+      return 'Перенесено в архив'
+    case 'restored':
+      return 'Восстановлено из архива'
+    default:
+      return item.detail || item.type
+  }
+}
+
+function statusFeedback(target: TaskStatus): string {
+  if (target === 'in_progress') return 'Поручение в работе'
+  if (target === 'done') return 'Поручение завершено'
+  return 'Поручение возвращено в «К работе»'
+}
 
 function initialFor(name: string) {
   const trimmed = name.trim()
@@ -360,11 +418,30 @@ function Board({
   const { signal } = context
   const [tasks, setTasks] = useState<readonly Task[] | undefined>(context.initialTasks)
   const [readError, setReadError] = useState<{ message: string; unauthorized: boolean } | null>(null)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [newTitle, setNewTitle] = useState('')
+  const [newAssigneeId, setNewAssigneeId] = useState('')
+  const [newAssigneeName, setNewAssigneeName] = useState('')
+  const [newDueDate, setNewDueDate] = useState<string | null>(null)
+  const [newNotes, setNewNotes] = useState('')
+  const [teamAssignees, setTeamAssignees] = useState<Assignee[] | null>(null)
   const request = useRef(0)
   const active = useRef(false)
   const saving = useRef(false)
   const writing = useRef(false)
   const ownWrite = useRef<TaskChange | null>(null)
+
+  const canCreate = Boolean(services.createTask) && context.auth?.role !== 'viewer' && !taskId
+
+  useEffect(() => {
+    if (!createOpen || !context.auth || teamAssignees !== null || signal?.aborted) return
+    const controller = new AbortController()
+    loadAssignees(context.apiBaseUrl, controller.signal)
+      .then(list => { if (!controller.signal.aborted) setTeamAssignees(list) })
+      .catch(() => { if (!controller.signal.aborted) setTeamAssignees([]) })
+    return () => controller.abort()
+  }, [createOpen, context.auth, context.apiBaseUrl, signal, teamAssignees])
 
   useEffect(() => {
     dispatch(setTrackerCopyEnabled(trackerCopyEnabled))
@@ -493,6 +570,45 @@ function Board({
     }
   }
 
+  async function handleCreateTask(event: React.FormEvent) {
+    event.preventDefault()
+    if (!services.createTask || creating || !newTitle.trim()) return
+    setCreating(true)
+    dispatch(clearStatusMessage())
+    try {
+      const picked = teamAssignees?.find(m => m.id === newAssigneeId)
+      const cmd: TaskCreateCommand = {
+        requestId: newRequestId(),
+        title: newTitle.trim(),
+        ...(picked
+          ? { assigneeUserId: picked.id, assignee: picked.name }
+          : newAssigneeName.trim()
+            ? { assignee: newAssigneeName.trim() }
+            : {}),
+        ...(newDueDate ? { dueDate: newDueDate } : {}),
+        ...(newNotes.trim() ? { notes: newNotes.trim() } : {}),
+      }
+      await services.createTask(cmd)
+      setCreateOpen(false)
+      setNewTitle('')
+      setNewAssigneeId('')
+      setNewAssigneeName('')
+      setNewDueDate(null)
+      setNewNotes('')
+      if (active.current) dispatch(setStatusMessage({ text: 'Поручение создано' }))
+      await reload()
+    } catch (error) {
+      if (active.current) {
+        dispatch(setStatusMessage({
+          text: error instanceof Error ? error.message : 'Не удалось создать поручение.',
+          error: true,
+        }))
+      }
+    } finally {
+      setCreating(false)
+    }
+  }
+
   const effectiveTrackerCopy = trackerCopyEnabled && storeTrackerCopyEnabled
   const working = Boolean(busyTaskId)
   const effectiveDate = isIsoDate(context.asOfDate) ? context.asOfDate : todayIsoDate()
@@ -501,6 +617,19 @@ function Board({
   const handleTaskUpdate = useCallback((task: Task, patch: TaskPatch, message: string) => {
     void updateRef.current(task, patch, message)
   }, [])
+
+  const handleDropTask = useCallback((taskIdDropped: string, targetStatus: TaskStatus) => {
+    const task = tasks?.find(t => t.id === taskIdDropped)
+    if (!task || task.archived || task.assignmentState === 'pending' || task.assignmentState === 'rejected') return
+    if (!canMoveTaskStatus(task.status, targetStatus)) return
+    const { auth, actor } = context
+    const manager = auth?.role === 'owner' || auth?.role === 'lead'
+    const canRespond = auth
+      ? (manager || auth.role === 'member') && Boolean(auth.user?.id) && auth.user?.id === task.assigneeUserId
+      : samePersonName(actor, task.assignee)
+    if (!manager && !canRespond) return
+    void updateRef.current(task, { status: targetStatus }, statusFeedback(targetStatus))
+  }, [context, tasks])
 
   const taskCard = useCallback(
     (task: Task) => (
@@ -520,6 +649,80 @@ function Board({
 
   return (
     <>
+      {canCreate && (
+        <HeaderRow style={{ marginBottom: 14 }}>
+          <span />
+          <Button type="button" variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
+            + Поручение
+          </Button>
+        </HeaderRow>
+      )}
+      {createOpen && (
+        <Dialog
+          open
+          onClose={() => { if (!creating) setCreateOpen(false) }}
+          title="Новое поручение"
+          description="Создайте поручение вручную — оно сразу появится на командной доске."
+        >
+          <form onSubmit={e => void handleCreateTask(e)} style={{ display: 'grid', gap: 12 }}>
+            <TextField
+              label="Формулировка"
+              required
+              maxLength={3000}
+              disabled={creating}
+              value={newTitle}
+              placeholder="Например, подготовить обновлённую смету"
+              onValueChange={setNewTitle}
+            />
+            {context.auth && teamAssignees && teamAssignees.length > 0 ? (
+              <Select
+                label="Исполнитель"
+                disabled={creating}
+                value={newAssigneeId}
+                onChange={setNewAssigneeId}
+                options={[
+                  { value: '', label: 'Без исполнителя (взять в работу сразу)' },
+                  ...teamAssignees.map(m => ({ value: m.id, label: m.name })),
+                ]}
+              />
+            ) : (
+              <TextField
+                label="Исполнитель"
+                disabled={creating}
+                value={newAssigneeName}
+                placeholder="Имя исполнителя (необязательно)"
+                onValueChange={setNewAssigneeName}
+              />
+            )}
+            <DatePicker
+              label="Срок"
+              disabled={creating}
+              today={effectiveDate}
+              value={newDueDate}
+              onChange={setNewDueDate}
+              clearable
+            />
+            <TextArea
+              label="Заметка (необязательно)"
+              disabled={creating}
+              minRows={2}
+              maxRows={5}
+              autosize
+              value={newNotes}
+              placeholder="Контекст, критерии готовности или ссылка"
+              onValueChange={setNewNotes}
+            />
+            <FormRow style={{ justifyContent: 'flex-end', marginTop: 4 }}>
+              <Button type="button" variant="secondary" disabled={creating} onClick={() => setCreateOpen(false)}>
+                Отмена
+              </Button>
+              <Button type="submit" variant="primary" loading={creating} disabled={!newTitle.trim()}>
+                Создать поручение
+              </Button>
+            </FormRow>
+          </form>
+        </Dialog>
+      )}
       {taskId && (
         <BackRow className="rb-back">
           <BoardLink path="/board" navigation={context}>
@@ -576,7 +779,13 @@ function Board({
             </Panel>
           )
         ) : (
-          <BoardColumns tasks={tasks} renderCard={taskCard} />
+          <BoardColumns
+            tasks={tasks}
+            context={context}
+            effectiveDate={effectiveDate}
+            renderCard={taskCard}
+            onDropTask={handleDropTask}
+          />
         ))}
     </>
   )
@@ -584,24 +793,77 @@ function Board({
 
 function BoardColumns({
   tasks,
+  context,
+  effectiveDate,
   renderCard,
+  onDropTask,
 }: {
   tasks: readonly Task[]
+  context: BoardContext
+  effectiveDate: string
   renderCard: (task: Task) => JSX.Element
+  onDropTask: (taskId: string, targetStatus: TaskStatus) => void
 }) {
   const dispatch = useBoardDispatch()
   const meeting = useBoardSelector(selectMeetingFilter)
   const assignee = useBoardSelector(selectAssigneeFilter)
+  const [search, setSearch] = useState('')
+  const [quickFilter, setQuickFilter] = useState<'all' | 'mine' | 'overdue' | 'pending' | 'archived'>('all')
+  const [sortBy, setSortBy] = useState<'default' | 'due_asc' | 'due_desc'>('default')
+  const [dragLane, setDragLane] = useState<TaskStatus | null>(null)
+
   const meetings = new Map(tasks.map(task => [task.meetingId, task.meetingTitle ?? task.meetingId]))
   const assignees = uniqueAssignees(tasks)
   const selectedAssignee = assignee
     ? (assignees.find(name => samePersonName(name, assignee)) ?? assignee)
     : ''
-  const visible = tasks.filter(
-    task => (!meeting || task.meetingId === meeting) && (!assignee || samePersonName(task.assignee, assignee)),
-  )
+  const archivedCount = tasks.filter(t => t.archived).length
+
+  const query = search.trim().toLocaleLowerCase('ru')
+  const filtered = tasks.filter(task => {
+    if (quickFilter === 'archived') {
+      if (!task.archived) return false
+    } else if (task.archived) {
+      return false
+    }
+    if (meeting && task.meetingId !== meeting) return false
+    if (assignee && !samePersonName(task.assignee, assignee)) return false
+    if (quickFilter === 'mine') {
+      const isMine = context.auth?.user?.id
+        ? task.assigneeUserId === context.auth.user.id
+        : samePersonName(task.assignee, context.actor)
+      if (!isMine) return false
+    } else if (quickFilter === 'overdue') {
+      const isOverdue =
+        task.assignmentState !== 'pending' &&
+        task.assignmentState !== 'rejected' &&
+        task.status !== 'done' &&
+        isIsoDate(task.dueDate) &&
+        task.dueDate < effectiveDate
+      if (!isOverdue) return false
+    } else if (quickFilter === 'pending') {
+      if (task.assignmentState !== 'pending') return false
+    }
+    if (query) {
+      const hay = `${task.title} ${task.assignee ?? ''} ${task.meetingTitle ?? ''} ${task.notes ?? ''}`.toLocaleLowerCase('ru')
+      if (!hay.includes(query)) return false
+    }
+    return true
+  })
+
+  const visible = useMemo(() => {
+    if (sortBy === 'default') return filtered
+    return [...filtered].sort((a, b) => {
+      const da = isIsoDate(a.dueDate) ? a.dueDate : '9999-99-99'
+      const db = isIsoDate(b.dueDate) ? b.dueDate : '9999-99-99'
+      if (da === db) return 0
+      return sortBy === 'due_asc' ? da.localeCompare(db) : db.localeCompare(da)
+    })
+  }, [filtered, sortBy])
+
   const sections = boardSections(visible)
   const [fullBoard, setFullBoard] = useState(() => visible.length <= 16)
+  const hasAnyFilter = Boolean(meeting || assignee || search.trim() || quickFilter !== 'all' || sortBy !== 'default')
 
   useEffect(() => {
     if (fullBoard) return
@@ -622,6 +884,16 @@ function BoardColumns({
   return (
     <>
       <FilterToolbar className="rb-filters">
+        <FilterField className="rb-filter-field">
+          <FilterLabel className="rb-filter-label">Поиск</FilterLabel>
+          <SearchField
+            label="Поиск поручений"
+            hideLabel
+            placeholder="По названию, встрече, заметке…"
+            value={search}
+            onValueChange={setSearch}
+          />
+        </FilterField>
         <FilterField className="rb-filter-field">
           <FilterLabel className="rb-filter-label">Встреча</FilterLabel>
           <Select
@@ -652,10 +924,15 @@ function BoardColumns({
             variant="ghost"
             size="sm"
             type="button"
-            disabled={!meeting && !assignee}
+            disabled={!hasAnyFilter}
             aria-label="Сбросить фильтры"
             iconLeft={<BoardIcon name="reset" />}
-            onClick={() => dispatch(resetFilters())}
+            onClick={() => {
+              dispatch(resetFilters())
+              setSearch('')
+              setQuickFilter('all')
+              setSortBy('default')
+            }}
           >
             Сбросить
           </Button>
@@ -663,11 +940,49 @@ function BoardColumns({
             Показано: <strong>{visible.length}</strong>
           </VisibleChip>
         </FilterMeta>
+        <QuickFilterBar role="group" aria-label="Быстрые фильтры">
+          {([
+            ['all', 'Все'],
+            ['mine', 'Мои'],
+            ['overdue', 'Просроченные'],
+            ['pending', 'Ждут ответа'],
+            ...(archivedCount > 0 ? [['archived', `Архив (${archivedCount})`] as const] : []),
+          ] as const).map(([key, label]) => (
+            <ButtonBase
+              key={key}
+              type="button"
+              aria-pressed={quickFilter === key}
+              onClick={() => setQuickFilter(key)}
+            >
+              {label}
+            </ButtonBase>
+          ))}
+          <ButtonBase
+            type="button"
+            aria-pressed={sortBy !== 'default'}
+            aria-label="Сортировка по сроку"
+            onClick={() =>
+              setSortBy(cur => (cur === 'default' ? 'due_asc' : cur === 'due_asc' ? 'due_desc' : 'default'))
+            }
+          >
+            {sortBy === 'due_asc' ? 'По сроку ↑' : sortBy === 'due_desc' ? 'По сроку ↓' : 'По сроку'}
+          </ButtonBase>
+        </QuickFilterBar>
       </FilterToolbar>
       {!visible.length ? (
         <EmptyPanel className="rb-panel rb-empty">
           <p>Поручений с такими фильтрами нет.</p>
         </EmptyPanel>
+      ) : quickFilter === 'archived' ? (
+        <PendingDeck className="rb-panel" aria-label="Архив поручений">
+          <SectionTitle className="rb-section-title">
+            <span>Архив</span>
+            <CountBadge className="rb-count">{sections.archived.length}</CountBadge>
+          </SectionTitle>
+          <PendingCardsGrid className="rb-pending-cards">
+            {sections.archived.map(renderCard)}
+          </PendingCardsGrid>
+        </PendingDeck>
       ) : (
         <>
           <PendingDeck className="rb-panel rb-pending" aria-label="Ожидают ответа">
@@ -693,6 +1008,23 @@ function BoardColumns({
                   className={`rb-column rb-column-${status}`}
                   data-status={status}
                   aria-label={label}
+                  $dragOver={dragLane === status}
+                  onDragOver={event => {
+                    event.preventDefault()
+                    event.dataTransfer.dropEffect = 'move'
+                    if (dragLane !== status) setDragLane(status)
+                  }}
+                  onDragLeave={event => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                      setDragLane(current => (current === status ? null : current))
+                    }
+                  }}
+                  onDrop={event => {
+                    event.preventDefault()
+                    setDragLane(null)
+                    const droppedId = event.dataTransfer.getData('text/plain')
+                    if (droppedId) onDropTask(droppedId, status)
+                  }}
                 >
                   <SectionTitle className="rb-section-title">
                     <LaneDot
@@ -841,6 +1173,15 @@ export const TaskCard = memo(function TaskCard({
   const dispatch = useBoardDispatch()
   const copied = useBoardSelector(state => selectCopiedTaskId(state) === task.id)
   const [manualCopy, setManualCopy] = useState(false)
+  const [rejectOpen, setRejectOpen] = useState(false)
+  const [rejectReason, setRejectReason] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [editTitle, setEditTitle] = useState(task.title)
+  const [editDueDate, setEditDueDate] = useState<string | null>(task.dueDate ?? null)
+  const [editNotes, setEditNotes] = useState(task.notes ?? '')
+  const [editExtKey, setEditExtKey] = useState(task.externalRef?.key ?? '')
+  const [editExtUrl, setEditExtUrl] = useState(task.externalRef?.url ?? '')
+  const [archiveConfirm, setArchiveConfirm] = useState(false)
   const copyTimer = useRef<number>()
 
   useEffect(() => () => window.clearTimeout(copyTimer.current), [])
@@ -858,16 +1199,53 @@ export const TaskCard = memo(function TaskCard({
   const canChangeStatus = manager || canRespond
   const pending = task.assignmentState === 'pending'
   const rejected = task.assignmentState === 'rejected'
+  const archived = Boolean(task.archived)
+  const canDrag = !detail && canChangeStatus && !pending && !rejected && !archived && !locked
   const next = nextStatus[task.status]
   const action = statusActions[task.status]
-  const statusLabel = pending
-    ? 'Ожидает принятия'
-    : rejected
-      ? 'Назначение отклонено'
-      : statusLabels[task.status]
+  const statusLabel = archived
+    ? 'В архиве'
+    : pending
+      ? 'Ожидает принятия'
+      : rejected
+        ? 'Назначение отклонено'
+        : statusLabels[task.status]
   const effectiveDate = providedEffectiveDate ?? (isIsoDate(context.asOfDate) ? context.asOfDate : todayIsoDate())
   const overdue =
-    !pending && !rejected && task.status !== 'done' && isIsoDate(task.dueDate) && task.dueDate < effectiveDate
+    !archived && !pending && !rejected && task.status !== 'done' && isIsoDate(task.dueDate) && task.dueDate < effectiveDate
+
+  const safeExtUrl =
+    task.externalRef?.url && /^https?:\/\//i.test(task.externalRef.url.trim())
+      ? task.externalRef.url.trim()
+      : undefined
+
+  function openEdit() {
+    setEditTitle(task.title)
+    setEditDueDate(task.dueDate ?? null)
+    setEditNotes(task.notes ?? '')
+    setEditExtKey(task.externalRef?.key ?? '')
+    setEditExtUrl(task.externalRef?.url ?? '')
+    setEditing(true)
+  }
+
+  function saveEdit(event: React.FormEvent) {
+    event.preventDefault()
+    const trimmedTitle = editTitle.trim()
+    if (!trimmedTitle) return
+    const extKey = editExtKey.trim()
+    const extUrl = editExtUrl.trim()
+    const patch: TaskPatch = {
+      title: trimmedTitle,
+      dueDate: editDueDate || null,
+      notes: editNotes.trim() || null,
+      externalRef:
+        extKey || extUrl
+          ? { ...(extKey ? { key: extKey } : {}), ...(extUrl ? { url: extUrl } : {}) }
+          : null,
+    }
+    setEditing(false)
+    applyUpdate(patch, 'Изменения сохранены')
+  }
 
   async function copyForTracker() {
     if (manualCopy) {
@@ -895,6 +1273,15 @@ export const TaskCard = memo(function TaskCard({
       $detail={detail}
       $pending={pending}
       $rejected={rejected}
+      draggable={canDrag || undefined}
+      onDragStart={
+        canDrag
+          ? event => {
+              event.dataTransfer.setData('text/plain', task.id)
+              event.dataTransfer.effectAllowed = 'move'
+            }
+          : undefined
+      }
     >
       <CardHead className="rb-card-head">
         <h3>
@@ -906,13 +1293,73 @@ export const TaskCard = memo(function TaskCard({
             </BoardLink>
           )}
         </h3>
-        {(rejected || detail) && (
+        {(rejected || archived || detail) && (
           <StatusBadge className={`rb-badge rb-badge-${badgeTone}`} $tone={badgeTone}>
             {statusLabel}
           </StatusBadge>
         )}
       </CardHead>
+      {task.rejectionReason && (
+        <ReasonBox role="note">
+          <strong>Причина отклонения:</strong> {task.rejectionReason}
+        </ReasonBox>
+      )}
+      {task.notes && <NotePreview>{task.notes}</NotePreview>}
       {detail && task.quote && <QuoteBlock className="rb-quote">«{task.quote}»</QuoteBlock>}
+      {detail && editing && canChangeStatus && (
+        <EditFormGrid aria-label="Редактирование поручения" onSubmit={saveEdit}>
+          <TextField
+            label="Формулировка"
+            required
+            maxLength={3000}
+            disabled={locked}
+            value={editTitle}
+            onValueChange={setEditTitle}
+          />
+          <DatePicker
+            label="Срок"
+            disabled={locked}
+            today={effectiveDate}
+            value={editDueDate}
+            onChange={setEditDueDate}
+            clearable
+          />
+          <TextArea
+            label="Заметка"
+            disabled={locked}
+            minRows={2}
+            maxRows={6}
+            autosize
+            value={editNotes}
+            placeholder="Краткий контекст, договорённости или уточнения"
+            onValueChange={setEditNotes}
+          />
+          <FormRow>
+            <TextField
+              label="Ключ во внешнем трекере"
+              disabled={locked}
+              value={editExtKey}
+              placeholder="Например, REP-42"
+              onValueChange={setEditExtKey}
+            />
+            <TextField
+              label="Ссылка на внешний трекер"
+              disabled={locked}
+              value={editExtUrl}
+              placeholder="https://…"
+              onValueChange={setEditExtUrl}
+            />
+          </FormRow>
+          <FormRow>
+            <Button type="submit" variant="primary" size="sm" disabled={locked || !editTitle.trim()}>
+              Сохранить изменения
+            </Button>
+            <Button type="button" variant="secondary" size="sm" disabled={locked} onClick={() => setEditing(false)}>
+              Отмена
+            </Button>
+          </FormRow>
+        </EditFormGrid>
+      )}
       <TaskMeta className="rb-task-meta">
         <dt>Встреча</dt>
         <dd>{task.meetingTitle ?? task.meetingId}</dd>
@@ -946,9 +1393,23 @@ export const TaskCard = memo(function TaskCard({
         <dd>
           <DueDate value={task.dueDate} overdue={overdue} />
         </dd>
+        {(task.externalRef?.key || safeExtUrl) && (
+          <>
+            <dt>Трекер</dt>
+            <dd>
+              {safeExtUrl ? (
+                <ExternalBadge href={safeExtUrl} target="_blank" rel="noreferrer">
+                  {task.externalRef?.key || 'Открыть в трекере'} ↗
+                </ExternalBadge>
+              ) : (
+                <span>{task.externalRef?.key}</span>
+              )}
+            </dd>
+          </>
+        )}
       </TaskMeta>
       <CardActions className="rb-actions">
-        {canRespond && pending && (
+        {canRespond && pending && !archived && (
           <>
             <Button
               className="rb-button"
@@ -966,7 +1427,10 @@ export const TaskCard = memo(function TaskCard({
               type="button"
               disabled={locked}
               iconLeft={<BoardIcon name="decline" />}
-              onClick={() => applyUpdate({ assignmentState: 'rejected' }, 'Назначение отклонено')}
+              onClick={() => {
+                setRejectReason('')
+                setRejectOpen(true)
+              }}
             >
               Отклонить
             </Button>
@@ -981,19 +1445,32 @@ export const TaskCard = memo(function TaskCard({
         {!canRespond && pending && task.assigneeUserId && task.assignee && (
           <PendingNote className="rb-muted rb-pending-note">Подтверждает {task.assignee}</PendingNote>
         )}
-        {canChangeStatus && !pending && !rejected && next && (
-          <Button
-            className="rb-button"
-            variant={task.status === 'done' ? 'secondary' : 'primary'}
-            iconLeft={<BoardIcon name={task.status === 'done' ? 'reset' : task.status === 'todo' ? 'start' : 'check'} />}
-            type="button"
-            disabled={locked}
-            onClick={() => applyUpdate({ status: next }, action.feedback)}
-          >
-            {action.label}
-          </Button>
+        {canChangeStatus && !pending && !rejected && !archived && next && (
+          <>
+            <Button
+              className="rb-button"
+              variant={task.status === 'done' ? 'secondary' : 'primary'}
+              iconLeft={<BoardIcon name={task.status === 'done' ? 'reset' : task.status === 'todo' ? 'start' : 'check'} />}
+              type="button"
+              disabled={locked}
+              onClick={() => applyUpdate({ status: next }, action.feedback)}
+            >
+              {action.label}
+            </Button>
+            {task.status === 'in_progress' && (
+              <Button
+                className="rb-button rb-secondary"
+                variant="secondary"
+                type="button"
+                disabled={locked}
+                onClick={() => applyUpdate({ status: 'todo' }, 'Поручение возвращено в «К работе»')}
+              >
+                В «К работе»
+              </Button>
+            )}
+          </>
         )}
-        {manager && (
+        {manager && !archived && (
           <AssignmentControl
             key={task.revision}
             context={context}
@@ -1001,6 +1478,31 @@ export const TaskCard = memo(function TaskCard({
             locked={locked}
             onAssign={assigneeUserId => applyUpdate({ assigneeUserId }, 'Поручение отправлено на принятие')}
           />
+        )}
+        {detail && canChangeStatus && !editing && (
+          <Button
+            className="rb-button rb-secondary"
+            variant="secondary"
+            type="button"
+            disabled={locked}
+            onClick={openEdit}
+          >
+            Редактировать
+          </Button>
+        )}
+        {detail && canChangeStatus && (
+          <Button
+            className="rb-button rb-secondary"
+            variant="secondary"
+            type="button"
+            disabled={locked}
+            onClick={() => {
+              if (archived) applyUpdate({ archived: false }, 'Поручение восстановлено из архива')
+              else setArchiveConfirm(true)
+            }}
+          >
+            {archived ? 'Восстановить из архива' : 'В архив'}
+          </Button>
         )}
         {task.source && <SourceLink source={task.source} navigation={context} />}
         {detail && trackerCopyEnabled && (
@@ -1029,6 +1531,75 @@ export const TaskCard = memo(function TaskCard({
             onFocus={event => event.currentTarget.select()}
           />
         </TrackerFallback>
+      )}
+      {detail && task.activity && task.activity.length > 0 && (
+        <ActivitySection aria-label="История изменений">
+          <h4>История изменений</h4>
+          <ActivityList>
+            {[...task.activity].reverse().map((item, idx) => (
+              <li key={`${item.at}-${idx}`}>
+                <span>
+                  <strong>{item.actor}</strong> · {describeActivity(item)}
+                </span>
+                <time dateTime={item.at}>{formatActivityTime(item.at)}</time>
+              </li>
+            ))}
+          </ActivityList>
+        </ActivitySection>
+      )}
+      {rejectOpen && (
+        <Dialog
+          open
+          onClose={() => setRejectOpen(false)}
+          title="Отклонить назначение?"
+          description="Вы можете кратко указать причину — её увидят ведущий и команда в сводке."
+        >
+          <form
+            style={{ display: 'grid', gap: 12 }}
+            onSubmit={event => {
+              event.preventDefault()
+              const reason = rejectReason.trim()
+              setRejectOpen(false)
+              applyUpdate(
+                { assignmentState: 'rejected', ...(reason ? { rejectionReason: reason } : {}) },
+                'Назначение отклонено',
+              )
+            }}
+          >
+            <TextArea
+              label="Причина (необязательно)"
+              minRows={2}
+              maxRows={5}
+              maxLength={500}
+              autosize
+              value={rejectReason}
+              placeholder="Например, этим занимается другой отдел или задача уже закрыта"
+              onValueChange={setRejectReason}
+            />
+            <FormRow style={{ justifyContent: 'flex-end' }}>
+              <Button type="button" variant="secondary" onClick={() => setRejectOpen(false)}>
+                Отмена
+              </Button>
+              <Button type="submit" variant="danger" disabled={locked}>
+                Отклонить поручение
+              </Button>
+            </FormRow>
+          </form>
+        </Dialog>
+      )}
+      {archiveConfirm && (
+        <ConfirmDialog
+          open
+          onClose={() => setArchiveConfirm(false)}
+          title={`Перенести «${task.title}» в архив?`}
+          description="Поручение скроется с активной доски и из счётчиков, но его всегда можно восстановить из вкладки «Архив»."
+          confirmLabel="В архив"
+          disabled={locked}
+          onConfirm={() => {
+            setArchiveConfirm(false)
+            applyUpdate({ archived: true }, 'Поручение перенесено в архив')
+          }}
+        />
       )}
     </TaskCardSurface>
   )
