@@ -337,11 +337,11 @@ export const FilterToolbar = styled.div`
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  grid-template-columns: minmax(220px, 1.35fr) repeat(2, minmax(0, 1fr));
   align-items: end;
-  gap: 16px;
+  gap: 14px 16px;
   margin-bottom: 20px;
-  padding: 16px 24px;
+  padding: 18px 24px 16px;
   background: ${({ theme }) => theme.surface};
   border: 1px solid rgba(16, 63, 54, 0.1);
   border-radius: 16px;
@@ -354,11 +354,26 @@ export const FilterToolbar = styled.div`
     gap: 12px;
     margin-bottom: 16px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    > :first-child {
+      grid-column: 1 / -1;
+    }
   }
 
   @container board (max-width: 459px) {
     grid-template-columns: minmax(0, 1fr);
   }
+`
+
+export const FilterFooterRow = styled.div`
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(16, 63, 54, 0.08);
 `
 
 export const FilterField = styled.div`
@@ -682,7 +697,8 @@ export const QuickFilterBar = styled.div`
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
 
   button {
     font: inherit;
@@ -717,9 +733,11 @@ export const HeaderRow = styled.div`
   gap: 12px;
 `
 
-export const ReasonBox = styled.p`
-  margin: 0 0 10px;
-  padding: 8px 11px;
+export const ReasonBox = styled.div`
+  && {
+    margin: 12px 0 0;
+  }
+  padding: 10px 12px;
   border-radius: 10px;
   background: #fdf3ee;
   border: 1px solid #f0cfc0;
@@ -728,9 +746,11 @@ export const ReasonBox = styled.p`
   line-height: 1.45;
 `
 
-export const NotePreview = styled.p`
-  margin: 0 0 10px;
-  padding: 8px 11px;
+export const NotePreview = styled.div`
+  && {
+    margin: 12px 0 0;
+  }
+  padding: 10px 12px;
   border-radius: 10px;
   background: #f5f8f4;
   border: 1px solid #dfe8de;
@@ -932,6 +952,7 @@ export const CardHead = styled.div`
   h3 {
     flex: 1 1 180px;
     min-width: 0;
+    line-height: 1.32;
   }
 `
 
@@ -994,8 +1015,8 @@ export const QuoteBlock = styled.blockquote`
 export const TaskMeta = styled.dl`
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 8px 12px;
-  margin: 16px 0;
+  gap: 10px 12px;
+  margin: 14px 0 16px;
   font-size: 13px;
   align-items: center;
 
@@ -1034,9 +1055,9 @@ export const CardActions = styled.div`
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   margin-top: auto;
-  padding-top: 12px;
+  padding-top: 14px;
   border-top: 1px solid rgba(16, 63, 54, 0.07);
 
   &:empty { display: none; }
