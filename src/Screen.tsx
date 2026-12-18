@@ -68,6 +68,7 @@ import {
   Eyebrow,
   FeedbackBanner,
   FilterField,
+  FilterFooterRow,
   FilterLabel,
   FilterMeta,
   FilterToolbar,
@@ -324,6 +325,10 @@ export default function Screen({
       true,
     )
 
+  const [createOpen, setCreateOpen] = useState(false)
+  const taskId = detailId(context.route)
+  const canCreate = Boolean(context.services?.createTask) && context.auth?.role !== 'viewer' && !taskId
+
   return (
     <BoardEmotionProvider>
       <BoardStoreProvider initialTrackerCopyEnabled={resolvedTrackerCopyEnabled}>
@@ -333,14 +338,25 @@ export default function Screen({
           aria-label="Доска поручений"
         >
           <BoardHeader className="rb-header">
-            <Eyebrow className="rb-eyebrow">Реплика / Исполнение</Eyebrow>
-            <h1>Доска поручений</h1>
+            <HeaderRow>
+              <div>
+                <Eyebrow className="rb-eyebrow">Реплика / Исполнение</Eyebrow>
+                <h1>Доска поручений</h1>
+              </div>
+              {canCreate && (
+                <Button type="button" variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
+                  + Поручение
+                </Button>
+              )}
+            </HeaderRow>
           </BoardHeader>
           {context.services ? (
             <Board
               context={context}
               services={context.services}
               trackerCopyEnabled={resolvedTrackerCopyEnabled}
+              createOpen={createOpen}
+              onCloseCreate={() => setCreateOpen(false)}
             />
           ) : (
             <Panel as="p" className="rb-panel">
@@ -405,10 +421,14 @@ function Board({
   context,
   services,
   trackerCopyEnabled,
+  createOpen = false,
+  onCloseCreate,
 }: {
   context: BoardContext
   services: BoardServices<TaskChange | undefined>
   trackerCopyEnabled: boolean
+  createOpen?: boolean
+  onCloseCreate?: () => void
 }) {
   const dispatch = useBoardDispatch()
   const feedback = useBoardSelector(selectStatusMessage)
@@ -418,7 +438,6 @@ function Board({
   const { signal } = context
   const [tasks, setTasks] = useState<readonly Task[] | undefined>(context.initialTasks)
   const [readError, setReadError] = useState<{ message: string; unauthorized: boolean } | null>(null)
-  const [createOpen, setCreateOpen] = useState(false)
   const [creating, setCreating] = useState(false)
   const [newTitle, setNewTitle] = useState('')
   const [newAssigneeId, setNewAssigneeId] = useState('')
@@ -589,7 +608,7 @@ function Board({
         ...(newNotes.trim() ? { notes: newNotes.trim() } : {}),
       }
       await services.createTask(cmd)
-      setCreateOpen(false)
+      onCloseCreate?.()
       setNewTitle('')
       setNewAssigneeId('')
       setNewAssigneeName('')
@@ -649,18 +668,10 @@ function Board({
 
   return (
     <>
-      {canCreate && (
-        <HeaderRow style={{ marginBottom: 14 }}>
-          <span />
-          <Button type="button" variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
-            + Поручение
-          </Button>
-        </HeaderRow>
-      )}
       {createOpen && (
         <Dialog
           open
-          onClose={() => { if (!creating) setCreateOpen(false) }}
+          onClose={() => { if (!creating) onCloseCreate?.() }}
           title="Новое поручение"
           description="Создайте поручение вручную — оно сразу появится на командной доске."
         >
@@ -713,7 +724,7 @@ function Board({
               onValueChange={setNewNotes}
             />
             <FormRow style={{ justifyContent: 'flex-end', marginTop: 4 }}>
-              <Button type="button" variant="secondary" disabled={creating} onClick={() => setCreateOpen(false)}>
+              <Button type="button" variant="secondary" disabled={creating} onClick={() => onCloseCreate?.()}>
                 Отмена
               </Button>
               <Button type="submit" variant="primary" loading={creating} disabled={!newTitle.trim()}>
@@ -918,56 +929,58 @@ function BoardColumns({
             ]}
           />
         </FilterField>
-        <FilterMeta className="rb-filters-meta">
-          <Button
-            className="rb-button"
-            variant="ghost"
-            size="sm"
-            type="button"
-            disabled={!hasAnyFilter}
-            aria-label="Сбросить фильтры"
-            iconLeft={<BoardIcon name="reset" />}
-            onClick={() => {
-              dispatch(resetFilters())
-              setSearch('')
-              setQuickFilter('all')
-              setSortBy('default')
-            }}
-          >
-            Сбросить
-          </Button>
-          <VisibleChip className="rb-visible-chip" aria-live="polite">
-            Показано: <strong>{visible.length}</strong>
-          </VisibleChip>
-        </FilterMeta>
-        <QuickFilterBar role="group" aria-label="Быстрые фильтры">
-          {([
-            ['all', 'Все'],
-            ['mine', 'Мои'],
-            ['overdue', 'Просроченные'],
-            ['pending', 'Ждут ответа'],
-            ...(archivedCount > 0 ? [['archived', `Архив (${archivedCount})`] as const] : []),
-          ] as const).map(([key, label]) => (
+        <FilterFooterRow>
+          <QuickFilterBar role="group" aria-label="Быстрые фильтры">
+            {([
+              ['all', 'Все'],
+              ['mine', 'Мои'],
+              ['overdue', 'Просроченные'],
+              ['pending', 'Ждут ответа'],
+              ...(archivedCount > 0 ? [['archived', `Архив (${archivedCount})`] as const] : []),
+            ] as const).map(([key, label]) => (
+              <ButtonBase
+                key={key}
+                type="button"
+                aria-pressed={quickFilter === key}
+                onClick={() => setQuickFilter(key)}
+              >
+                {label}
+              </ButtonBase>
+            ))}
             <ButtonBase
-              key={key}
               type="button"
-              aria-pressed={quickFilter === key}
-              onClick={() => setQuickFilter(key)}
+              aria-pressed={sortBy !== 'default'}
+              aria-label="Сортировка по сроку"
+              onClick={() =>
+                setSortBy(cur => (cur === 'default' ? 'due_asc' : cur === 'due_asc' ? 'due_desc' : 'default'))
+              }
             >
-              {label}
+              {sortBy === 'due_asc' ? 'По сроку ↑' : sortBy === 'due_desc' ? 'По сроку ↓' : 'По сроку'}
             </ButtonBase>
-          ))}
-          <ButtonBase
-            type="button"
-            aria-pressed={sortBy !== 'default'}
-            aria-label="Сортировка по сроку"
-            onClick={() =>
-              setSortBy(cur => (cur === 'default' ? 'due_asc' : cur === 'due_asc' ? 'due_desc' : 'default'))
-            }
-          >
-            {sortBy === 'due_asc' ? 'По сроку ↑' : sortBy === 'due_desc' ? 'По сроку ↓' : 'По сроку'}
-          </ButtonBase>
-        </QuickFilterBar>
+          </QuickFilterBar>
+          <FilterMeta className="rb-filters-meta">
+            <Button
+              className="rb-button"
+              variant="ghost"
+              size="sm"
+              type="button"
+              disabled={!hasAnyFilter}
+              aria-label="Сбросить фильтры"
+              iconLeft={<BoardIcon name="reset" />}
+              onClick={() => {
+                dispatch(resetFilters())
+                setSearch('')
+                setQuickFilter('all')
+                setSortBy('default')
+              }}
+            >
+              Сбросить
+            </Button>
+            <VisibleChip className="rb-visible-chip" aria-live="polite">
+              Показано: <strong>{visible.length}</strong>
+            </VisibleChip>
+          </FilterMeta>
+        </FilterFooterRow>
       </FilterToolbar>
       {!visible.length ? (
         <EmptyPanel className="rb-panel rb-empty">
