@@ -1075,7 +1075,9 @@ export const CardActions = styled.div`
   }
 
   @container task (min-width: 440px) {
-    > .rb-source:not(:first-child) { margin-left: auto; }
+    > .rb-button, > .rb-source {
+      flex: 0 0 auto;
+    }
   }
 
   @container task (max-width: 439px) {
