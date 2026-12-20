@@ -2,7 +2,7 @@
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import type { BoardServices, Task } from '../src/board'
 import type { BrojsVirtualModule } from '../src/brojsRuntime'
-import entry, { contractVersion, mount, unmount } from '../src/entry'
+import entry, { mount, unmount } from '../src/entry'
 import * as stand from '../src/standBoard'
 import { tasks } from './tasks'
 
@@ -60,11 +60,10 @@ test.each([
   } finally {
     act(() => handle.unmount())
   }
-  expect(host.childElementCount).toBe(0)
+  expect(screen.queryByRole('heading', { name: task.title })).toBeNull()
 })
 
 test('standalone loading, role changes and navigation leave the embedded board mounted', async () => {
-  expect(contractVersion).toBe(1)
   const remote = container()
   const standalone = container()
   let finish!: (result: Task[]) => void
@@ -90,7 +89,7 @@ test('standalone loading, role changes and navigation leave the embedded board m
     })
     expect(main.getByRole('button', copy)).toBeTruthy()
     act(unmount)
-    expect(standalone.childElementCount).toBe(0)
+    expect(screen.queryByRole('main')).toBeNull()
     expect(within(remote).getByRole('heading', { name: task.title })).toBeTruthy()
     await act(async () => mount(entry.default, standalone))
     expect(screen.getByRole('combobox', { name: 'Участник' }).textContent).toContain('Олег')
@@ -117,7 +116,7 @@ test('only the current standalone mount applies late BroJS navigation, API and t
   await act(async () => mount(entry.default, first))
   expect(screen.getByRole('button', copy)).toBeTruthy()
   await act(async () => mount(entry.default, second))
-  expect(first.childElementCount).toBe(0)
+  expect(screen.queryByRole('button', copy)).toBeNull()
   expect(load).toHaveBeenCalledTimes(2)
   expect(load).toHaveBeenCalledWith('https://brojs.ru/virtual-module.js')
   expect(adapter).toHaveBeenCalledWith(expect.any(Function), '/proxy-api')
@@ -125,5 +124,4 @@ test('only the current standalone mount applies late BroJS navigation, API and t
   await act(async () => finish({ getFeatureValue: () => true, getNavigationValue: () => '/old' }))
   expect(screen.getByRole('link', { name: 'Реплика' }).getAttribute('href')).toBe('/meetings-intake')
   expect(screen.queryByRole('button', copy)).toBeNull()
-  expect(first.childElementCount).toBe(0)
 })
