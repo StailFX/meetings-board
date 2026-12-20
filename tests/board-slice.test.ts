@@ -1,4 +1,4 @@
-const {
+import {
   clearStatusMessage,
   createBoardStore,
   initialBoardState,
@@ -17,7 +17,7 @@ const {
   setMeetingFilter,
   setStatusMessage,
   setTrackerCopyEnabled,
-} = require('../src/store')
+} from '../src/store'
 
 test('initializes with clean default state and supports isolated store instances', () => {
   const first = createBoardStore()

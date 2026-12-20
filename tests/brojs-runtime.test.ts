@@ -1,13 +1,10 @@
-const {
+import {
+  type BrojsVirtualModule,
   loadBrojsRuntime,
   resolveBooleanFeature,
   resolveSafeApiBaseUrl,
   resolveSafeHomeHref,
-} = require('../src/brojsRuntime')
-
-afterEach(() => {
-  delete global.window
-})
+} from '../src/brojsRuntime'
 
 describe('resolveBooleanFeature', () => {
   test('honors ?ff_<key> query overrides before raw BroJS feature values', () => {
@@ -85,7 +82,7 @@ describe('resolveSafeHomeHref', () => {
 
 describe('loadBrojsRuntime', () => {
   test('reads meetings-board config, feature flags, and navigation from BroJS virtual module with meetings-intake fallbacks', async () => {
-    const systemImport = jest.fn(async () => ({
+    const systemImport = jest.fn(async (): Promise<BrojsVirtualModule> => ({
       getConfigValue: key => (key === 'meetings-intake.api' ? 'https://replica.readmepls.ru/api/' : undefined),
       getFeatureValue: (app, key) =>
         app === 'meetings-intake' && key === 'trackerCopy' ? { on: true, value: 'false' } : undefined,
@@ -124,7 +121,7 @@ describe('loadBrojsRuntime', () => {
     const runtime = await loadBrojsRuntime({
       location: { hostname: 'ift-1.brojs.ru', search: '' },
       systemImport: async () => ({
-        getFeatures: app => (app === 'meetings-board' ? {} : undefined),
+        getFeatures: (app: string) => (app === 'meetings-board' ? {} : undefined),
         getFeatureValue: () => undefined,
       }),
     })

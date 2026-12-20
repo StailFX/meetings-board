@@ -1,8 +1,8 @@
-const { applyTaskUpdate, boardSections, isIsoDate, sourcePath, trackerText } = require('../src/board.ts')
-const { tasks } = require('../fixtures/team_board_sample.json')
+import { type Task, type TaskCommand, applyTaskUpdate, boardSections, isIsoDate, sourcePath, trackerText } from '../src/board'
+import { tasks } from './tasks'
 
-const pending = { ...tasks[0], assignmentState: 'pending' }
-const accept = {
+const pending: Task = { ...tasks[0], assignmentState: 'pending' }
+const accept: TaskCommand = {
   taskId: 't1',
   expectedRevision: 1,
   requestId: 'accept-t1',
@@ -56,6 +56,7 @@ test('completing an accepted assignment keeps the task and source IDs', () => {
   }, 'Олег')
 
   expect(boardSections([updated]).done.map(task => task.id)).toEqual(['t2'])
+  if (!updated.source) throw new Error('Missing source')
   expect(sourcePath(updated.source)).toBe('/sources/m2/segments/t2-s')
 })
 

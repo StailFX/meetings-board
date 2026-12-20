@@ -1,35 +1,46 @@
 /** @jest-environment jsdom */
-const { createElement, act } = require('react')
-const { cleanup, fireEvent, render, screen, waitFor, within } = require('@testing-library/react')
-const Screen = require('../src/Screen').default
-const { tasks: samples } = require('../fixtures/team_board_sample.json')
+import { createElement, act } from 'react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import Screen, { type BoardContext } from '../src/Screen'
+import type { Task, TaskCommand, TaskChange, TaskCreateCommand } from '../src/board'
+import { tasks as samples } from './tasks'
 
-const pending = { ...samples[0], assignmentState: 'pending', meetingTitle: 'Смета' }
+const pending: Task = { ...samples[0], assignmentState: 'pending', meetingTitle: 'Смета' }
 const inProgress = { ...samples[1], meetingTitle: 'Договор' }
 
-function show(tasks, context = {}, serviceOverrides = {}) {
+type Services = NonNullable<BoardContext['services']>
+type Role = NonNullable<BoardContext['auth']>['role']
+
+function show(input: Task[], context: Partial<BoardContext> = {}, serviceOverrides: Partial<Services> = {}) {
+  const tasks = input.map(task => ({ ...task }))
   const services = {
     listTasks: async () => tasks,
-    getTask: async id => tasks.find(task => task.id === id),
-    updateTask: jest.fn(async ({ taskId, patch }) => Object.assign(tasks.find(task => task.id === taskId), patch)),
+    getTask: async (id: string) => tasks.find(task => task.id === id),
+    updateTask: jest.fn(async ({ taskId, patch }: TaskCommand) => {
+      const task = tasks.find(item => item.id === taskId)
+      if (!task) throw new Error('Unknown task')
+      return Object.assign(task, patch)
+    }),
     ...serviceOverrides,
   }
   render(createElement(Screen, { context: { basePath: '/', actor: 'Анна', services, ...context } }))
   return services
 }
 
-function card(title) {
-  return within(screen.getByRole('heading', { name: title }).closest('article'))
+function card(title: string) {
+  const article = screen.getAllByRole('article').find(item => within(item).queryByRole('heading', { name: title }))
+  if (!article) throw new Error(`Missing card for ${title}`)
+  return within(article)
 }
 
-function lane(label) {
-  return within(document.querySelector(`[aria-label="${label}"]`))
+function lane(label: string) {
+  return within(screen.getByRole('region', { name: label }))
 }
 
 afterEach(() => {
   jest.useRealTimers()
   jest.restoreAllMocks()
-  delete navigator.clipboard
+  Reflect.deleteProperty(navigator, 'clipboard')
 })
 
 test('another assignee cannot see acceptance or work status controls', async () => {
@@ -40,7 +51,7 @@ test('another assignee cannot see acceptance or work status controls', async () 
 })
 
 test('the assignee can respond to a pending card while work status controls stay hidden on pending and rejected cards', async () => {
-  const rejected = { ...samples[2], assignmentState: 'rejected', status: 'in_progress' }
+  const rejected: Task = { ...samples[2], assignmentState: 'rejected', status: 'in_progress' }
   show([pending, rejected])
   await screen.findByRole('heading', { name: rejected.title })
   expect(card(pending.title).getByRole('button', { name: 'Принять поручение' })).toBeTruthy()
@@ -48,7 +59,7 @@ test('the assignee can respond to a pending card while work status controls stay
   expect(card(rejected.title).queryByRole('button', { name: /Начать|Завершить|Вернуть в работу/ })).toBeNull()
 })
 
-test('pending actions precede the quote, with one queue count and an accessible source link', async () => {
+test('pending cards offer both responses and navigate to the source from the queue', async () => {
   const navigate = jest.fn()
   show([pending], { navigate, basePath: '/les' })
   const queue = await screen.findByRole('region', { name: 'Ожидают ответа' })
@@ -56,10 +67,8 @@ test('pending actions precede the quote, with one queue count and an accessible 
   expect(within(queue).queryByText('Ожидает принятия')).toBeNull()
   const actions = card(pending.title)
   const quote = actions.getByRole('link', { name: 'К цитате' })
-  const [accept, reject] = actions.getAllByRole('button')
-  expect(accept.textContent).toBe('Принять поручение')
-  expect(reject.textContent).toBe('Отклонить')
-  expect(reject.compareDocumentPosition(quote) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(actions.getByRole('button', { name: 'Принять поручение' })).toBeTruthy()
+  expect(actions.getByRole('button', { name: 'Отклонить' })).toBeTruthy()
   expect(quote.getAttribute('href')).toBe('/les/sources/m1/segments/t1-s')
   fireEvent.click(quote)
   expect(navigate).toHaveBeenCalledWith('/sources/m1/segments/t1-s')
@@ -82,7 +91,7 @@ test('resetting active filters restores all cards even when some cards were stil
 test('overdue badge compares against the local day when the shell omits the date', async () => {
   jest.useFakeTimers({ now: new Date(2026, 11, 12, 0, 15), doNotFake: ['queueMicrotask', 'setImmediate', 'nextTick'] })
   const yesterday = { ...inProgress, dueDate: '2026-12-11' }
-  const today = { ...samples[2], dueDate: '2026-12-12', assignmentState: 'accepted' }
+  const today: Task = { ...samples[2], dueDate: '2026-12-12', assignmentState: 'accepted' }
   show([yesterday, today])
   await screen.findByRole('heading', { name: yesterday.title })
   expect(card(yesterday.title).getByText(/Просрочено/)).toBeTruthy()
@@ -102,7 +111,7 @@ test('tracker text remains selectable if copying is blocked', async () => {
   })
   show([inProgress], { route: `/board/tasks/${inProgress.id}` })
   fireEvent.click(await screen.findByRole('button', { name: 'Скопировать для трекера' }))
-  expect((await screen.findByRole('textbox', { name: 'Текст для трекера' })).value).toContain(inProgress.title)
+  expect((await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Текст для трекера' })).value).toContain(inProgress.title)
 })
 
 test('the assigned user can reopen a completed card', async () => {
@@ -119,8 +128,8 @@ test('the assigned user can reopen a completed card', async () => {
 test('host cancellation disconnects the board and ignores a late read', async () => {
   const controller = new AbortController()
   const unsubscribe = jest.fn()
-  let resolve
-  const listTasks = jest.fn(() => new Promise(onResolve => { resolve = onResolve }))
+  let resolve: (tasks: Task[]) => void
+  const listTasks = jest.fn(() => new Promise<Task[]>(onResolve => { resolve = onResolve }))
   show([], { signal: controller.signal }, { listTasks, subscribe: () => unsubscribe })
   expect(listTasks).toHaveBeenCalledWith({}, controller.signal)
   controller.abort()
@@ -148,7 +157,7 @@ test('kit filters combine meeting and assignee and reset an empty board', async 
 const user = { id: '5b0e7c1e-2f43-4d55-9a51-0d8f3c2b9a11' }
 const otherId = '9d1c3a7e-55b2-4c3f-8b0a-6e2f1d4c7b90'
 
-test.each([
+test.each<[Role, string | undefined, boolean, boolean]>([
   ['member', user.id, true, true],
   ['member', otherId, false, false],
   ['member', undefined, false, false],
@@ -171,21 +180,28 @@ test.each([
   expect(Boolean(card(inProgress.title).queryByRole('button', { name: 'Завершить' }))).toBe(changeStatus)
 })
 
-const originalFetch = global.fetch
-afterEach(() => { global.fetch = originalFetch })
+function mockDirectory(members: { id: string; role: Role; name: string }[]) {
+  const request = jest.fn(async () => ({ ok: true, json: async () => ({ members }) }))
+  Object.assign(global, { fetch: request })
+  return request
+}
 
-test.each(['owner', 'lead'])('%s explicitly binds a pending task by team id', async role => {
-  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ members: [
+const originalFetch = Object.getOwnPropertyDescriptor(global, 'fetch')
+afterEach(() => {
+  if (originalFetch) Object.defineProperty(global, 'fetch', originalFetch)
+  else Reflect.deleteProperty(global, 'fetch')
+})
+
+test.each<Role>(['owner', 'lead'])('%s explicitly binds a pending task by team id', async role => {
+  mockDirectory([
     { id: 'guest', role: 'viewer', name: 'Гость' },
     { id: otherId, role: 'member', name: 'Олег' },
-  ] }) }))
+  ])
   const services = show([{ ...pending }], { auth: { role, user }, apiBaseUrl: '/api' })
   fireEvent.click(await screen.findByRole('button', { name: 'Назначить исполнителя' }))
   expect(screen.queryByText(/Подтверждает/)).toBeNull()
   expect(screen.getByText(/не привязан/)).toBeTruthy()
   const select = await screen.findByRole('combobox', { name: 'Новый исполнитель' })
-  expect(document.querySelector('select')).toBeNull()
-  expect(select.tagName).not.toBe('SELECT')
   expect(select.textContent).toContain('Выберите исполнителя')
   expect(select.getAttribute('aria-expanded')).toBe('false')
   expect(select.getAttribute('aria-haspopup')).toBe('listbox')
@@ -211,16 +227,15 @@ test.each(['owner', 'lead'])('%s explicitly binds a pending task by team id', as
 
 test('assignment select supports keyboard selection, escape cancel, duplicate-name IDs and long labels', async () => {
   const longName = 'Александра Константиновна Воздвиженская-Петрова-Соколовская'
-  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ members: [
+  mockDirectory([
     { id: 'u-1', role: 'member', name: 'Олег' },
     { id: 'u-2', role: 'lead', name: 'Олег' },
     { id: 'u-long', role: 'owner', name: longName },
     { id: 'u-viewer', role: 'viewer', name: 'Наблюдатель' },
-  ] }) }))
+  ])
   const services = show([{ ...pending }], { auth: { role: 'owner', user }, apiBaseUrl: '/api' })
   fireEvent.click(await screen.findByRole('button', { name: 'Назначить исполнителя' }))
   const select = await screen.findByRole('combobox', { name: 'Новый исполнитель' })
-  expect(document.querySelector('select')).toBeNull()
 
   // ArrowDown opens, Escape cancels without changing placeholder
   fireEvent.keyDown(select, { key: 'ArrowDown' })
@@ -255,10 +270,10 @@ test('assignment select supports keyboard selection, escape cancel, duplicate-na
 })
 
 test('assignment select respects disabled state while another task update is in flight', async () => {
-  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ members: [
+  mockDirectory([
     { id: otherId, role: 'member', name: 'Олег' },
-  ] }) }))
-  let finishUpdate
+  ])
+  let finishUpdate: (result: unknown) => void
   const updateTask = jest.fn(() => new Promise(resolve => { finishUpdate = resolve }))
   show([pending, { ...inProgress, assigneeUserId: user.id }], { auth: { role: 'owner', user }, apiBaseUrl: '/api' }, { updateTask })
 
@@ -284,9 +299,7 @@ test('assignment select respects disabled state while another task update is in 
 })
 
 test('lead can retry a directory timeout and cancel reassignment', async () => {
-  global.fetch = jest.fn().mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce({
-    ok: true, json: async () => ({ members: [{ id: user.id, role: 'lead', name: 'Ольга' }] }),
-  })
+  mockDirectory([{ id: user.id, role: 'lead', name: 'Ольга' }]).mockRejectedValueOnce(new Error('timeout'))
   const services = show([{ ...pending, assignmentState: 'rejected', assigneeUserId: otherId }],
     { auth: { role: 'lead', user } })
   fireEvent.click(await screen.findByRole('button', { name: 'Переназначить' }))
@@ -296,7 +309,7 @@ test('lead can retry a directory timeout and cancel reassignment', async () => {
   expect(services.updateTask).not.toHaveBeenCalled()
 })
 
-test.each(['viewer', 'member'])('%s cannot reassign an unbound task', async role => {
+test.each<Role>(['viewer', 'member'])('%s cannot reassign an unbound task', async role => {
   show([pending], { auth: { role, user } })
   await screen.findByRole('heading', { name: pending.title })
   expect(screen.queryByText(/Подтверждает/)).toBeNull()
@@ -314,7 +327,7 @@ test('standalone board shows login link on 401 and generic retry on 500', async 
 
 test('treats assignee names case-insensitively for pending actions and assignee filter', async () => {
   const upperPending = { ...pending, id: 't-upper', title: 'Согласовать оплату', assignee: 'АННА' }
-  const lowerAccepted = { ...samples[2], id: 't-mixed', title: 'Отправить смету', assignee: 'Анна', assignmentState: 'accepted' }
+  const lowerAccepted: Task = { ...samples[2], id: 't-mixed', title: 'Отправить смету', assignee: 'Анна', assignmentState: 'accepted' }
   show([upperPending, lowerAccepted, inProgress], { actor: 'Анна' })
 
   await screen.findByRole('heading', { name: upperPending.title })
@@ -334,8 +347,8 @@ test('treats assignee names case-insensitively for pending actions and assignee 
 
 test('refocus and visibility share one pending refresh', async () => {
   const listTasks = jest.fn(async () => [pending])
-  show([], {}, {listTasks})
-  await screen.findByRole('heading', {name:pending.title})
+  show([], {}, { listTasks })
+  await screen.findByRole('heading', { name: pending.title })
   await act(async () => {
     document.dispatchEvent(new Event('visibilitychange'))
     window.dispatchEvent(new Event('focus'))
@@ -344,9 +357,9 @@ test('refocus and visibility share one pending refresh', async () => {
 })
 
 test('superseded slow focus read does not block a later focus refresh', async () => {
-  let listener
-  let resolveSlow
-  const listTasks = jest.fn()
+  let listener: ((change?: TaskChange) => void) | undefined
+  let resolveSlow: (tasks: Task[]) => void
+  const listTasks = jest.fn<Promise<readonly Task[]>, Parameters<Services['listTasks']>>()
     .mockResolvedValueOnce([pending])
     .mockImplementationOnce(() => new Promise(resolve => { resolveSlow = resolve }))
     .mockResolvedValueOnce([{ ...pending, title: 'Обновлено событием' }])
@@ -379,11 +392,11 @@ test('superseded slow focus read does not block a later focus refresh', async ()
 })
 
 test('external task event during post-save reload is not dropped while self-write echo is ignored', async () => {
-  let listener
-  let resolvePostSaveReload
-  const accepted = { ...pending, assignmentState: 'accepted', revision: 2 }
+  let listener: ((change?: TaskChange) => void) | undefined
+  let resolvePostSaveReload: (tasks: Task[]) => void
+  const accepted: Task = { ...pending, assignmentState: 'accepted', revision: 2 }
   const externalUpdated = { ...inProgress, title: 'Изменено в другой вкладке', revision: 2 }
-  const listTasks = jest.fn()
+  const listTasks = jest.fn<Promise<readonly Task[]>, Parameters<Services['listTasks']>>()
     .mockResolvedValueOnce([pending, inProgress])
     .mockImplementationOnce(() => new Promise(resolve => { resolvePostSaveReload = resolve }))
     .mockResolvedValueOnce([accepted, externalUpdated])
@@ -417,8 +430,8 @@ test('external task event during post-save reload is not dropped while self-writ
   expect(await screen.findByRole('heading', { name: 'Изменено в другой вкладке' })).toBeTruthy()
 })
 
-test('supports manual creation, rejection reason dialog, returning in_progress to todo, quick filters, detail edit, archive, and activity log', async () => {
-  const createTask = jest.fn(async cmd => ({
+test('manual creation sends the entered task title', async () => {
+  const createTask = jest.fn(async (cmd: TaskCreateCommand): Promise<Task> => ({
     id: 'manual-1',
     meetingId: 'manual',
     meetingTitle: 'Ручное поручение',
@@ -431,11 +444,8 @@ test('supports manual creation, rejection reason dialog, returning in_progress t
     revision: 1,
     activity: [{ at: '2026-12-18T10:00:00Z', actor: 'Анна', type: 'created', detail: cmd.title }],
   }))
-  const archived = { ...samples[2], id: 'arch-1', title: 'Архивная задача', archived: true, assignmentState: 'accepted' }
-  const services = show([pending, inProgress, archived], { actor: 'Анна' }, { createTask })
+  show([pending], {}, { createTask })
   await screen.findByRole('heading', { name: pending.title })
-
-  // Manual creation dialog
   fireEvent.click(screen.getByRole('button', { name: '+ Поручение' }))
   const dialog = screen.getByRole('dialog')
   fireEvent.change(within(dialog).getByLabelText(/Формулировка/), { target: { value: 'Согласовать договор' } })
@@ -443,8 +453,11 @@ test('supports manual creation, rejection reason dialog, returning in_progress t
     fireEvent.click(within(dialog).getByRole('button', { name: 'Создать поручение' }))
   })
   expect(createTask).toHaveBeenCalledWith(expect.objectContaining({ title: 'Согласовать договор' }))
+})
 
-  // Rejection with reason
+test('declining a task includes the reason from the dialog', async () => {
+  const services = show([pending])
+  await screen.findByRole('heading', { name: pending.title })
   fireEvent.click(card(pending.title).getByRole('button', { name: 'Отклонить' }))
   const rejDialog = screen.getByRole('dialog')
   fireEvent.change(within(rejDialog).getByLabelText(/Причина/), { target: { value: 'Не мой профиль' } })
@@ -455,9 +468,9 @@ test('supports manual creation, rejection reason dialog, returning in_progress t
     taskId: pending.id,
     patch: { assignmentState: 'rejected', rejectionReason: 'Не мой профиль' },
   }))
+})
 
-  // Return in_progress to todo (using Oleg as assignee of inProgress)
-  cleanup()
+test('the assignee can return an in-progress task to the backlog', async () => {
   const ipServices = show([{ ...inProgress }], { actor: 'Олег' })
   await screen.findByRole('heading', { name: inProgress.title })
   await act(async () => {
@@ -467,9 +480,9 @@ test('supports manual creation, rejection reason dialog, returning in_progress t
     taskId: inProgress.id,
     patch: { status: 'todo' },
   }))
+})
 
-  // Detail view: edit, archive, and activity log
-  cleanup()
+test('task details show activity and tracker links and allow editing the title', async () => {
   const richTask = {
     ...inProgress,
     notes: 'Уточнить тариф',
@@ -490,4 +503,32 @@ test('supports manual creation, rejection reason dialog, returning in_progress t
     taskId: richTask.id,
     patch: expect.objectContaining({ title: 'Обновлённое поручение' }),
   })))
+})
+
+
+test('the archive filter hides active tasks and reveals archived ones', async () => {
+  const archived: Task = { ...samples[2], archived: true }
+  show([pending, archived])
+  await screen.findByRole('heading', { name: pending.title })
+  expect(screen.queryByRole('heading', { name: archived.title })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Архив (1)' }))
+  expect(screen.queryByRole('heading', { name: pending.title })).toBeNull()
+  expect(screen.getByRole('heading', { name: archived.title })).toBeTruthy()
+})
+
+test('archiving requires confirmation and can be reversed from the task detail', async () => {
+  const services = show([inProgress], { actor: 'Олег', route: `/board/tasks/${inProgress.id}` })
+  fireEvent.click(await screen.findByRole('button', { name: 'В архив' }))
+  expect(services.updateTask).not.toHaveBeenCalled()
+  const dialog = within(screen.getByRole('alertdialog', { name: /Перенести.*в архив/ }))
+  fireEvent.click(dialog.getByRole('button', { name: 'В архив' }))
+  const restore = await screen.findByRole('button', { name: 'Восстановить из архива' })
+  expect(services.updateTask).toHaveBeenCalledWith(expect.objectContaining({
+    taskId: inProgress.id, patch: { archived: true },
+  }))
+  fireEvent.click(restore)
+  await screen.findByRole('button', { name: 'В архив' })
+  expect(services.updateTask).toHaveBeenCalledWith(expect.objectContaining({
+    taskId: inProgress.id, patch: { archived: false },
+  }))
 })

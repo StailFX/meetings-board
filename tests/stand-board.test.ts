@@ -1,21 +1,22 @@
-const { createStandBoard, apiBase, standaloneHref } = require('../src/standBoard')
-const { tasks } = require('../fixtures/team_board_sample.json')
+import type { TaskChange } from '../src/board'
+import { loadAssignees, createStandBoard, apiBase, standaloneHref } from '../src/standBoard'
+import { tasks } from './tasks'
 const tokenKey = 'replica.session.token.v1'
 
-const originalFetch = global.fetch
+const fetch = jest.fn<Promise<Response>, [url: string, init: RequestInit]>()
 
 beforeEach(() => {
-  global.window = { location: { hostname: 'ift-1.brojs.ru' }, sessionStorage: {
+  Object.assign(global, { window: { location: { hostname: 'ift-1.brojs.ru' }, sessionStorage: {
     getItem: jest.fn(() => 'previous'), setItem: jest.fn(), removeItem: jest.fn(),
-  } }
-  global.fetch = jest.fn()
+  } } })
+  fetch.mockReset()
+  jest.spyOn(global, 'fetch').mockImplementation((url, init) => fetch(String(url), init ?? {}))
 })
 afterEach(() => {
-  global.fetch = originalFetch
-  delete global.window
+  Reflect.deleteProperty(global, 'window')
   jest.restoreAllMocks()
 })
-const respond = (data, status = 200) => fetch.mockResolvedValueOnce(new Response(JSON.stringify(data), { status }))
+const respond = (data: unknown, status = 200) => fetch.mockResolvedValueOnce(new Response(JSON.stringify(data), { status }))
 
 test('maps standalone API, board links and canonical source links by host', () => {
   for (const host of ['ift-1.brojs.ru', 'static.brojs.ru']) {
@@ -46,7 +47,7 @@ test('shares the session handshake, rotates the token and sends a revisioned act
   }
   const init = fetch.mock.calls[3][1]
   expect(init.method).toBe('POST')
-  expect(JSON.parse(init.body)).toEqual({ expectedRevision: 1, requestId: 'r1', actor: 'Олег', patch: { status: 'done' } })
+  expect(JSON.parse(String(init.body))).toEqual({ expectedRevision: 1, requestId: 'r1', actor: 'Олег', patch: { status: 'done' } })
 })
 
 test('uses memory when storage is denied, retries a failed session and returns null for missing tasks', async () => {
@@ -69,13 +70,14 @@ test.each([400, 500])('surfaces API errors (%s)', async status => {
 test('notifies subscribers after a save and reloads for entity-only shell notifications', async () => {
   const board = createStandBoard(() => 'Анна')
   const shell = new BroadcastChannel('replica-sync-v1')
-  let resolveChange
+  let resolveChange: (change: TaskChange | undefined) => void
+  if (!board.subscribe) throw new Error('Missing task subscription')
   const unsubscribe = board.subscribe('task', change => resolveChange(change))
   try {
-    let incoming = new Promise(resolve => { resolveChange = resolve })
+    let incoming = new Promise<TaskChange | undefined>(resolve => { resolveChange = resolve })
     shell.postMessage({ entity: 'task' })
     expect(await incoming).toBeUndefined()
-    incoming = new Promise(resolve => { resolveChange = resolve })
+    incoming = new Promise<TaskChange | undefined>(resolve => { resolveChange = resolve })
     respond({ sessionToken: 'test' })
     respond({ ...tasks[0], revision: 2 })
     await board.updateTask({ taskId: tasks[0].id, expectedRevision: 1, requestId: 'save', patch: { status: 'done' } })
@@ -162,13 +164,12 @@ test('reopening a completed task goes through the API and reads pass the host si
   const [url, init] = fetch.mock.calls[2]
   expect(url).toBe('https://replica.readmepls.ru/api/tasks/' + encodeURIComponent(done.id))
   expect(init.method).toBe('POST')
-  expect(JSON.parse(init.body)).toEqual({
+  expect(JSON.parse(String(init.body))).toEqual({
     expectedRevision: done.revision, requestId: 'reopen', actor: 'Олег', patch: { status: 'in_progress' },
   })
 })
 
 test('team choices use the shell session directly and only include writable members', async () => {
-  const { loadAssignees } = require('../src/standBoard')
   respond({ members: [
     { id: 'a', name: 'Лена', role: 'member' },
     { id: 'b', name: 'Иван', role: 'viewer' },
@@ -186,7 +187,6 @@ test('team choices use the shell session directly and only include writable memb
 })
 
 test.each([400, 500, 200])('rejects invalid team responses (%i)', async status => {
-  const { loadAssignees } = require('../src/standBoard')
   respond({ members: [{ id: 1, name: 'Анна', role: 'lead' }] }, status)
   await expect(loadAssignees()).rejects.toThrow()
 })

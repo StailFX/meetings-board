@@ -9,12 +9,13 @@
   "scripts": {
     "dev": "vite --port 5175 --strictPort",
     "typecheck": "tsc --noEmit",
-    "test": "jest --runInBand",
+    "test": "jest --runInBand --coverage",
     "build:prod": "vite build",
     "build": "npm run build:prod",
     "guard:ui": "replica-ui-guard --app src",
     "pretest": "npm run guard:ui",
-    "prebuild:prod": "npm run guard:ui"
+    "prebuild:prod": "npm run guard:ui",
+    "test:coverage": "jest --runInBand --coverage"
   },
   "dependencies": {
     "@emotion/cache": "^11.14.0",
@@ -29,6 +30,8 @@
   "devDependencies": {
     "@testing-library/dom": "10.4.0",
     "@testing-library/react": "16.3.0",
+    "@types/jest": "29.5.14",
+    "@types/node": "22.20.8",
     "@types/react": "18.3.12",
     "@types/react-dom": "18.3.1",
     "fake-indexeddb": "6.2.4",
