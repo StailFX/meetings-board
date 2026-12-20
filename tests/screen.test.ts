@@ -47,7 +47,7 @@ test('another assignee cannot see acceptance or work status controls', async () 
   show([pending, inProgress], { actor: 'Редактор' })
   await screen.findByRole('heading', { name: pending.title })
   expect(card(pending.title).queryByRole('button', { name: /Принять поручение|Отклонить/ })).toBeNull()
-  expect(card(inProgress.title).queryByRole('button', { name: 'Завершить' })).toBeNull()
+  expect(card(inProgress.title).queryByRole('combobox', { name: /Статус поручения/ })).toBeNull()
 })
 
 test('the assignee can respond to a pending card while work status controls stay hidden on pending and rejected cards', async () => {
@@ -55,8 +55,8 @@ test('the assignee can respond to a pending card while work status controls stay
   show([pending, rejected])
   await screen.findByRole('heading', { name: rejected.title })
   expect(card(pending.title).getByRole('button', { name: 'Принять поручение' })).toBeTruthy()
-  expect(card(pending.title).queryByRole('button', { name: 'Начать' })).toBeNull()
-  expect(card(rejected.title).queryByRole('button', { name: /Начать|Завершить|Вернуть в работу/ })).toBeNull()
+  expect(card(pending.title).queryByRole('combobox', { name: /Статус поручения/ })).toBeNull()
+  expect(card(rejected.title).queryByRole('combobox', { name: /Статус поручения/ })).toBeNull()
 })
 
 test('pending cards offer both responses and navigate to the source from the queue', async () => {
@@ -117,7 +117,9 @@ test('tracker text remains selectable if copying is blocked', async () => {
 test('the assigned user can reopen a completed card', async () => {
   const done = { ...samples[4] }
   const services = show([done], { actor: 'Олег' })
-  fireEvent.click(await screen.findByRole('button', { name: 'Вернуть в работу' }))
+  fireEvent.click(await screen.findByRole('combobox', { name: /Статус поручения/ }))
+  expect(screen.queryByRole('option', { name: 'К работе' })).toBeNull()
+  fireEvent.click(screen.getByRole('option', { name: 'В работе' }))
   expect(await lane('В работе').findByRole('heading', { name: done.title })).toBeTruthy()
   expect(services.updateTask).toHaveBeenCalledWith(expect.objectContaining({
     taskId: done.id, expectedRevision: 1, patch: { status: 'in_progress' },
@@ -171,13 +173,21 @@ test.each<[Role, string | undefined, boolean, boolean]>([
     assignee: role === 'viewer' || assigneeUserId !== user.id ? 'Анна' : 'Ольга',
     assigneeUserId,
   }))
-  show(tasks, { auth: { role, user }, embedded: true })
+  const services = show(tasks, { auth: { role, user }, embedded: true })
   await screen.findByRole('heading', { name: pending.title })
   const waiting = card(pending.title)
   expect(Boolean(waiting.queryByRole('button', { name: 'Принять поручение' }))).toBe(respond)
   expect(Boolean(waiting.queryByRole('button', { name: 'Отклонить' }))).toBe(respond)
-  expect(waiting.queryByRole('button', { name: 'Начать' })).toBeNull()
-  expect(Boolean(card(inProgress.title).queryByRole('button', { name: 'Завершить' }))).toBe(changeStatus)
+  expect(waiting.queryByRole('combobox', { name: /Статус поручения/ })).toBeNull()
+  expect(Boolean(card(inProgress.title).queryByRole('combobox', { name: /Статус поручения/ }))).toBe(changeStatus)
+  for (const task of tasks) {
+    const article = screen.getByRole('heading', { name: task.title }).closest('article')
+    expect(article?.draggable).toBe(task === tasks[1] && changeStatus)
+    if (!article?.draggable) {
+      fireEvent.drop(screen.getByRole('region', { name: 'Готово' }), { dataTransfer: { getData: () => task.id } })
+      expect(services.updateTask).not.toHaveBeenCalled()
+    }
+  }
 })
 
 function mockDirectory(members: { id: string; role: Role; name: string }[]) {
@@ -197,7 +207,7 @@ test.each<Role>(['owner', 'lead'])('%s explicitly binds a pending task by team i
     { id: 'guest', role: 'viewer', name: 'Гость' },
     { id: otherId, role: 'member', name: 'Олег' },
   ])
-  const services = show([{ ...pending }], { auth: { role, user }, apiBaseUrl: '/api' })
+  const services = show([{ ...pending }], { route: `/board/tasks/${pending.id}`, auth: { role, user }, apiBaseUrl: '/api' })
   fireEvent.click(await screen.findByRole('button', { name: 'Назначить исполнителя' }))
   expect(screen.queryByText(/Подтверждает/)).toBeNull()
   expect(screen.getByText(/не привязан/)).toBeTruthy()
@@ -233,7 +243,7 @@ test('assignment select supports keyboard selection, escape cancel, duplicate-na
     { id: 'u-long', role: 'owner', name: longName },
     { id: 'u-viewer', role: 'viewer', name: 'Наблюдатель' },
   ])
-  const services = show([{ ...pending }], { auth: { role: 'owner', user }, apiBaseUrl: '/api' })
+  const services = show([{ ...pending }], { route: `/board/tasks/${pending.id}`, auth: { role: 'owner', user }, apiBaseUrl: '/api' })
   fireEvent.click(await screen.findByRole('button', { name: 'Назначить исполнителя' }))
   const select = await screen.findByRole('combobox', { name: 'Новый исполнитель' })
 
@@ -269,21 +279,21 @@ test('assignment select supports keyboard selection, escape cancel, duplicate-na
   }))
 })
 
-test('assignment select respects disabled state while another task update is in flight', async () => {
+test('assignment select respects disabled state while a status update is in flight', async () => {
   mockDirectory([
     { id: otherId, role: 'member', name: 'Олег' },
   ])
   let finishUpdate: (result: unknown) => void
   const updateTask = jest.fn(() => new Promise(resolve => { finishUpdate = resolve }))
-  show([pending, { ...inProgress, assigneeUserId: user.id }], { auth: { role: 'owner', user }, apiBaseUrl: '/api' }, { updateTask })
+  show([samples[0]], { route: `/board/tasks/${pending.id}`, auth: { role: 'owner', user }, apiBaseUrl: '/api' }, { updateTask })
 
   await screen.findByRole('heading', { name: pending.title })
   fireEvent.click(card(pending.title).getByRole('button', { name: 'Назначить исполнителя' }))
   const select = await screen.findByRole('combobox', { name: 'Новый исполнитель' })
   expect(select.getAttribute('tabindex')).toBe('0')
 
-  // Trigger an in-flight update on another card to lock the board
-  fireEvent.click(card(inProgress.title).getByRole('button', { name: 'Завершить' }))
+  fireEvent.click(screen.getByRole('combobox', { name: /Статус поручения/ }))
+  fireEvent.click(screen.getByRole('option', { name: 'Готово' }))
   expect(select.getAttribute('aria-disabled')).toBe('true')
   expect(select.getAttribute('tabindex')).toBe('-1')
   fireEvent.click(select)
@@ -301,7 +311,7 @@ test('assignment select respects disabled state while another task update is in 
 test('lead can retry a directory timeout and cancel reassignment', async () => {
   mockDirectory([{ id: user.id, role: 'lead', name: 'Ольга' }]).mockRejectedValueOnce(new Error('timeout'))
   const services = show([{ ...pending, assignmentState: 'rejected', assigneeUserId: otherId }],
-    { auth: { role: 'lead', user } })
+    { route: `/board/tasks/${pending.id}`, auth: { role: 'lead', user } })
   fireEvent.click(await screen.findByRole('button', { name: 'Переназначить' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Повторить' }))
   await screen.findByRole('combobox', { name: 'Новый исполнитель' })
@@ -310,7 +320,7 @@ test('lead can retry a directory timeout and cancel reassignment', async () => {
 })
 
 test.each<Role>(['viewer', 'member'])('%s cannot reassign an unbound task', async role => {
-  show([pending], { auth: { role, user } })
+  show([pending], { route: `/board/tasks/${pending.id}`, auth: { role, user } })
   await screen.findByRole('heading', { name: pending.title })
   expect(screen.queryByText(/Подтверждает/)).toBeNull()
   expect(screen.queryByRole('button', { name: /Переназначить|Назначить исполнителя/ })).toBeNull()
@@ -473,8 +483,9 @@ test('declining a task includes the reason from the dialog', async () => {
 test('the assignee can return an in-progress task to the backlog', async () => {
   const ipServices = show([{ ...inProgress }], { actor: 'Олег' })
   await screen.findByRole('heading', { name: inProgress.title })
+  fireEvent.click(card(inProgress.title).getByRole('combobox', { name: /Статус поручения/ }))
   await act(async () => {
-    fireEvent.click(card(inProgress.title).getByRole('button', { name: 'В «К работе»' }))
+    fireEvent.click(screen.getByRole('option', { name: 'К работе' }))
   })
   expect(ipServices.updateTask).toHaveBeenCalledWith(expect.objectContaining({
     taskId: inProgress.id,
@@ -495,6 +506,10 @@ test('task details show activity and tracker links and allow editing the title',
   expect(screen.getByText(/Статус → В работе/)).toBeTruthy()
   expect(screen.getByRole('link', { name: /REP-12/ })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Редактировать' }))
+  expect(screen.queryByRole('button', { name: 'В архив' })).toBeNull()
+  expect(screen.queryByRole('combobox', { name: /Статус поручения/ })).toBeNull()
+  expect(screen.queryByRole('link', { name: /REP-12/ })).toBeNull()
+  expect(screen.queryByText('Исполнитель')).toBeNull()
   fireEvent.change(screen.getByLabelText(/Формулировка/), { target: { value: 'Обновлённое поручение' } })
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }))
@@ -531,4 +546,82 @@ test('archiving requires confirmation and can be reversed from the task detail',
   expect(services.updateTask).toHaveBeenCalledWith(expect.objectContaining({
     taskId: inProgress.id, patch: { archived: false },
   }))
+})
+
+function dragTo(label: string) {
+  const article = screen.getByRole('article')
+  const target = screen.getByRole('region', { name: label })
+  const data = new Map<string, string>()
+  const dataTransfer = { setData: data.set.bind(data), getData: data.get.bind(data) }
+  fireEvent.dragStart(article, { dataTransfer })
+  fireEvent.dragOver(target, { dataTransfer })
+  fireEvent.drop(target, { dataTransfer })
+  fireEvent.dragEnd(article, { dataTransfer })
+}
+
+describe.each(['select', 'drag'])('%s status changes', method => {
+  test.each([
+    ['todo', 'В работе', 'in_progress'],
+    ['todo', 'Готово', 'done'],
+    ['in_progress', 'К работе', 'todo'],
+    ['in_progress', 'Готово', 'done'],
+    ['done', 'В работе', 'in_progress'],
+  ] as const)('%s → %s', async (status, label, next) => {
+    const task = { ...samples[0], status, revision: 7, meetingTitle: 'Смета', notes: 'В деталях' }
+    const services = show([task], { auth: { role: 'lead', user } })
+    const article = await screen.findByRole('article')
+    const view = within(article)
+    expect(view.getByRole('link', { name: task.title })).toBeTruthy()
+    expect(view.getByRole('link', { name: 'К цитате' })).toBeTruthy()
+    expect(view.getByText('Смета')).toBeTruthy()
+    expect(view.getByText('Анна')).toBeTruthy()
+    expect(view.getByText(/11 декабря/)).toBeTruthy()
+    expect(view.queryByText('В деталях')).toBeNull()
+    expect(view.queryByRole('button', { name: /Назначить исполнителя/ })).toBeNull()
+    if (method === 'drag') dragTo(label)
+    else {
+      fireEvent.keyDown(view.getByRole('combobox', { name: `Статус поручения: ${task.title}` }), { key: 'ArrowDown' })
+      fireEvent.click(screen.getByRole('option', { name: label }))
+    }
+    await lane(label).findByRole('heading', { name: task.title })
+    expect(services.updateTask).toHaveBeenCalledTimes(1)
+    expect(services.updateTask).toHaveBeenCalledWith({
+      taskId: task.id, expectedRevision: 7, requestId: expect.any(String), patch: { status: next },
+    })
+  })
+})
+
+test('drag cannot move a completed task straight to the backlog', async () => {
+  const services = show([{ ...samples[0], status: 'done' }])
+  await screen.findByRole('article')
+  dragTo('К работе')
+  expect(services.updateTask).not.toHaveBeenCalled()
+})
+
+test('a concurrent change refreshes the card without replaying the drop', async () => {
+  const task = samples[0]
+  const updateTask = jest.fn().mockRejectedValue(new Error('Изменилась версия'))
+  const listTasks = jest.fn().mockResolvedValueOnce([task]).mockResolvedValue([{ ...task, revision: 2, status: 'in_progress' }])
+  show([], {}, { updateTask, listTasks })
+  await screen.findByRole('article')
+  dragTo('Готово')
+  await lane('В работе').findByRole('heading', { name: task.title })
+  expect(screen.getByRole('alert').textContent).toContain('Изменилась версия')
+  expect(updateTask).toHaveBeenCalledTimes(1)
+})
+
+test('saving locks both status controls on other cards until reload completes', async () => {
+  let finish!: () => void
+  const updateTask = jest.fn(() => new Promise<void>(resolve => { finish = resolve }))
+  show([samples[0], { ...inProgress, assignee: 'Анна' }], {}, { updateTask })
+  await screen.findByRole('heading', { name: inProgress.title })
+  fireEvent.click(card(samples[0].title).getByRole('combobox'))
+  fireEvent.click(screen.getByRole('option', { name: 'Готово' }))
+  const other = card(inProgress.title).getByRole('combobox')
+  expect(other.getAttribute('aria-disabled')).toBe('true')
+  expect(other.closest('article')?.draggable).toBe(false)
+  fireEvent.drop(screen.getByRole('region', { name: 'Готово' }), { dataTransfer: { getData: () => inProgress.id } })
+  expect(updateTask).toHaveBeenCalledTimes(1)
+  await act(async () => finish())
+  expect(other.closest('article')?.draggable).toBe(true)
 })

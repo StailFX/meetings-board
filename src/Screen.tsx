@@ -2,12 +2,10 @@ import { Button, ButtonBase, ConfirmDialog, DatePicker, Dialog, SearchField, Sel
 import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   boardSections,
-  canMoveTaskStatus,
+  statusTargets,
   columns,
   isIsoDate,
-  nextStatus,
   samePersonName,
-  statusActions,
   todayIsoDate,
   trackerText,
   uniqueAssignees,
@@ -188,7 +186,18 @@ function describeActivity(item: TaskActivityItem): string {
   }
 }
 
-function statusFeedback(target: TaskStatus): string {
+function taskAccess(task: Task, context: BoardContext) {
+  const { auth, actor } = context
+  const manager = auth?.role === 'owner' || auth?.role === 'lead'
+  const canRespond = auth
+    ? (manager || auth.role === 'member') && Boolean(auth.user?.id) && auth.user?.id === task.assigneeUserId
+    : samePersonName(actor, task.assignee)
+  const canChangeStatus = manager || canRespond
+  return { manager, canRespond, canChangeStatus, targets: canChangeStatus ? statusTargets(task) : [] }
+}
+
+function statusFeedback(from: TaskStatus, target: TaskStatus): string {
+  if (from === 'done') return 'Поручение возвращено в работу'
   if (target === 'in_progress') return 'Поручение в работе'
   if (target === 'done') return 'Поручение завершено'
   return 'Поручение возвращено в «К работе»'
@@ -639,16 +648,9 @@ function Board({
 
   const handleDropTask = useCallback((taskIdDropped: string, targetStatus: TaskStatus) => {
     const task = tasks?.find(t => t.id === taskIdDropped)
-    if (!task || task.archived || task.assignmentState === 'pending' || task.assignmentState === 'rejected') return
-    if (!canMoveTaskStatus(task.status, targetStatus)) return
-    const { auth, actor } = context
-    const manager = auth?.role === 'owner' || auth?.role === 'lead'
-    const canRespond = auth
-      ? (manager || auth.role === 'member') && Boolean(auth.user?.id) && auth.user?.id === task.assigneeUserId
-      : samePersonName(actor, task.assignee)
-    if (!manager && !canRespond) return
-    void updateRef.current(task, { status: targetStatus }, statusFeedback(targetStatus))
-  }, [context, tasks])
+    if (!task || working || !taskAccess(task, context).targets.includes(targetStatus)) return
+    void updateRef.current(task, { status: targetStatus }, statusFeedback(task.status, targetStatus))
+  }, [context, tasks, working])
 
   const taskCard = useCallback(
     (task: Task) => (
@@ -1204,18 +1206,13 @@ export const TaskCard = memo(function TaskCard({
     else onUpdate?.(patch, message)
   }
 
-  const { auth, actor } = context
-  const manager = auth?.role === 'owner' || auth?.role === 'lead'
-  const canRespond = auth
-    ? (manager || auth.role === 'member') && Boolean(auth.user?.id) && auth.user?.id === task.assigneeUserId
-    : samePersonName(actor, task.assignee)
-  const canChangeStatus = manager || canRespond
+  const { auth } = context
+  const { manager, canRespond, canChangeStatus, targets } = taskAccess(task, context)
+  const showEdit = detail && editing && canChangeStatus
   const pending = task.assignmentState === 'pending'
   const rejected = task.assignmentState === 'rejected'
   const archived = Boolean(task.archived)
-  const canDrag = !detail && canChangeStatus && !pending && !rejected && !archived && !locked
-  const next = nextStatus[task.status]
-  const action = statusActions[task.status]
+  const canDrag = !detail && targets.length > 0 && !locked
   const statusLabel = archived
     ? 'В архиве'
     : pending
@@ -1306,20 +1303,20 @@ export const TaskCard = memo(function TaskCard({
             </BoardLink>
           )}
         </h3>
-        {(rejected || archived || detail) && (
+        {(rejected || archived || (detail && !targets.length && !showEdit)) && (
           <StatusBadge className={`rb-badge rb-badge-${badgeTone}`} $tone={badgeTone}>
             {statusLabel}
           </StatusBadge>
         )}
       </CardHead>
-      {task.rejectionReason && (
+      {detail && !showEdit && task.rejectionReason && (
         <ReasonBox role="note">
           <strong>Причина отклонения:</strong> {task.rejectionReason}
         </ReasonBox>
       )}
-      {task.notes && <NotePreview>{task.notes}</NotePreview>}
+      {detail && !showEdit && task.notes && <NotePreview>{task.notes}</NotePreview>}
       {detail && task.quote && <QuoteBlock className="rb-quote">«{task.quote}»</QuoteBlock>}
-      {detail && editing && canChangeStatus && (
+      {showEdit && (
         <EditFormGrid aria-label="Редактирование поручения" onSubmit={saveEdit}>
           <TextField
             label="Формулировка"
@@ -1347,7 +1344,7 @@ export const TaskCard = memo(function TaskCard({
             placeholder="Краткий контекст, договорённости или уточнения"
             onValueChange={setEditNotes}
           />
-          <FormRow>
+          <FormRow className="rb-tracker-fields">
             <TextField
               label="Ключ во внешнем трекере"
               disabled={locked}
@@ -1373,164 +1370,167 @@ export const TaskCard = memo(function TaskCard({
           </FormRow>
         </EditFormGrid>
       )}
-      <TaskMeta className="rb-task-meta">
-        <dt>Встреча</dt>
-        <dd>{task.meetingTitle ?? task.meetingId}</dd>
-        <dt>Исполнитель</dt>
-        <dd>
-          {task.assignee ? (
-            <AssigneeRow className="rb-assignee">
-              <AvatarChip className="rb-avatar" aria-hidden="true">
-                {initialFor(task.assignee)}
-              </AvatarChip>
-              <span>{task.assignee}</span>
-            </AssigneeRow>
-          ) : (
-            <MutedSpan className="rb-muted">Не назначен</MutedSpan>
-          )}
-        </dd>
-        {task.proposedBy && (
-          <>
-            <dt>Предложил</dt>
-            <dd>
+      {!detail && (
+        <div className="rb-summary">
+          <div>
+            <span>{task.meetingTitle ?? task.meetingId}</span>
+            {' · '}
+            <span>{task.assignee || 'Не назначен'}</span>
+          </div>
+          <div className="rb-due"><DueDate value={task.dueDate} overdue={overdue} /></div>
+        </div>
+      )}
+      {detail && !showEdit && (
+        <TaskMeta className="rb-task-meta">
+          <dt>Встреча</dt>
+          <dd>{task.meetingTitle ?? task.meetingId}</dd>
+          <dt>Исполнитель</dt>
+          <dd>
+            {task.assignee ? (
               <AssigneeRow className="rb-assignee">
-                <AvatarChip className="rb-avatar rb-avatar-subtle" $variant="subtle" aria-hidden="true">
-                  {initialFor(task.proposedBy)}
+                <AvatarChip className="rb-avatar" aria-hidden="true">
+                  {initialFor(task.assignee)}
                 </AvatarChip>
-                <span>{task.proposedBy}</span>
+                <span>{task.assignee}</span>
               </AssigneeRow>
-            </dd>
-          </>
-        )}
-        <dt>Срок</dt>
-        <dd>
-          <DueDate value={task.dueDate} overdue={overdue} />
-        </dd>
-        {(task.externalRef?.key || safeExtUrl) && (
-          <>
-            <dt>Трекер</dt>
-            <dd>
-              {safeExtUrl ? (
-                <ExternalBadge href={safeExtUrl} target="_blank" rel="noreferrer">
-                  {task.externalRef?.key || 'Открыть в трекере'} ↗
-                </ExternalBadge>
-              ) : (
-                <span>{task.externalRef?.key}</span>
-              )}
-            </dd>
-          </>
-        )}
-      </TaskMeta>
-      <CardActions className="rb-actions">
-        {canRespond && pending && !archived && (
-          <>
-            <Button
-              className="rb-button"
-              variant="primary"
-              type="button"
-              disabled={locked}
-              iconLeft={<BoardIcon name="check" />}
-              onClick={() => applyUpdate({ assignmentState: 'accepted' }, 'Поручение принято')}
-            >
-              Принять поручение
-            </Button>
-            <Button
-              className="rb-button rb-secondary"
-              variant="secondary"
-              type="button"
-              disabled={locked}
-              iconLeft={<BoardIcon name="decline" />}
-              onClick={() => {
-                setRejectReason('')
-                setRejectOpen(true)
-              }}
-            >
-              Отклонить
-            </Button>
-          </>
-        )}
-        {auth && !task.assigneeUserId && (
-          <PendingNote className="rb-muted rb-pending-note">
-            Исполнитель не привязан к участнику команды.
-            {!manager && ' Обратитесь к владельцу или ведущему.'}
-          </PendingNote>
-        )}
-        {!canRespond && pending && task.assigneeUserId && task.assignee && (
-          <PendingNote className="rb-muted rb-pending-note">Подтверждает {task.assignee}</PendingNote>
-        )}
-        {canChangeStatus && !pending && !rejected && !archived && next && (
-          <>
-            <Button
-              className="rb-button"
-              variant={task.status === 'done' ? 'secondary' : 'primary'}
-              iconLeft={<BoardIcon name={task.status === 'done' ? 'reset' : task.status === 'todo' ? 'start' : 'check'} />}
-              type="button"
-              disabled={locked}
-              onClick={() => applyUpdate({ status: next }, action.feedback)}
-            >
-              {action.label}
-            </Button>
-            {task.status === 'in_progress' && (
+            ) : (
+              <MutedSpan className="rb-muted">Не назначен</MutedSpan>
+            )}
+          </dd>
+          {task.proposedBy && (
+            <>
+              <dt>Предложил</dt>
+              <dd>
+                <AssigneeRow className="rb-assignee">
+                  <AvatarChip className="rb-avatar rb-avatar-subtle" $variant="subtle" aria-hidden="true">
+                    {initialFor(task.proposedBy)}
+                  </AvatarChip>
+                  <span>{task.proposedBy}</span>
+                </AssigneeRow>
+              </dd>
+            </>
+          )}
+          <dt>Срок</dt>
+          <dd>
+            <DueDate value={task.dueDate} overdue={overdue} />
+          </dd>
+          {(task.externalRef?.key || safeExtUrl) && (
+            <>
+              <dt>Трекер</dt>
+              <dd>
+                {safeExtUrl ? (
+                  <ExternalBadge href={safeExtUrl} target="_blank" rel="noreferrer">
+                    {task.externalRef?.key || 'Открыть в трекере'} ↗
+                  </ExternalBadge>
+                ) : (
+                  <span>{task.externalRef?.key}</span>
+                )}
+              </dd>
+            </>
+          )}
+        </TaskMeta>
+      )}
+      {!showEdit && (
+        <CardActions className="rb-actions">
+          {canRespond && pending && !archived && (
+            <>
+              <Button
+                className="rb-button"
+                variant="primary"
+                type="button"
+                disabled={locked}
+                iconLeft={<BoardIcon name="check" />}
+                onClick={() => applyUpdate({ assignmentState: 'accepted' }, 'Поручение принято')}
+              >
+                Принять поручение
+              </Button>
               <Button
                 className="rb-button rb-secondary"
                 variant="secondary"
                 type="button"
                 disabled={locked}
-                onClick={() => applyUpdate({ status: 'todo' }, 'Поручение возвращено в «К работе»')}
+                iconLeft={<BoardIcon name="decline" />}
+                onClick={() => {
+                  setRejectReason('')
+                  setRejectOpen(true)
+                }}
               >
-                В «К работе»
+                Отклонить
               </Button>
-            )}
-          </>
-        )}
-        {manager && !archived && (
-          <AssignmentControl
-            key={task.revision}
-            context={context}
-            currentId={task.assigneeUserId}
-            locked={locked}
-            onAssign={assigneeUserId => applyUpdate({ assigneeUserId }, 'Поручение отправлено на принятие')}
-          />
-        )}
-        {detail && canChangeStatus && !editing && (
-          <Button
-            className="rb-button rb-secondary"
-            variant="secondary"
-            type="button"
-            disabled={locked}
-            onClick={openEdit}
-          >
-            Редактировать
-          </Button>
-        )}
-        {detail && canChangeStatus && (
-          <Button
-            className="rb-button rb-secondary"
-            variant="secondary"
-            type="button"
-            disabled={locked}
-            onClick={() => {
-              if (archived) applyUpdate({ archived: false }, 'Поручение восстановлено из архива')
-              else setArchiveConfirm(true)
-            }}
-          >
-            {archived ? 'Восстановить из архива' : 'В архив'}
-          </Button>
-        )}
-        {task.source && <SourceLink source={task.source} navigation={context} />}
-        {detail && trackerCopyEnabled && (
-          <Button
-            className="rb-button rb-secondary"
-            variant="secondary"
-            type="button"
-            iconLeft={<BoardIcon name={copied ? 'check' : 'copy'} />}
-            onClick={() => void copyForTracker()}
-          >
-            {copied ? 'Скопировано' : 'Скопировать для трекера'}
-          </Button>
-        )}
-      </CardActions>
-      {detail && trackerCopyEnabled && manualCopy && (
+            </>
+          )}
+          {auth && !task.assigneeUserId && (detail || pending) && (
+            <PendingNote className="rb-muted rb-pending-note">
+              {detail ? 'Исполнитель не привязан к участнику команды.' : 'Нет связи с участником команды'}
+              {detail && !manager && ' Обратитесь к владельцу или ведущему.'}
+            </PendingNote>
+          )}
+          {!canRespond && pending && task.assigneeUserId && task.assignee && (
+            <PendingNote className="rb-muted rb-pending-note">Подтверждает {task.assignee}</PendingNote>
+          )}
+          {targets.length > 0 && (
+            <Select
+              className="rb-status-select"
+              aria-label={`Статус поручения: ${task.title}`}
+              size="sm"
+              disabled={locked}
+              value={task.status}
+              options={[task.status, ...targets].map(value => ({ value, label: statusLabels[value] }))}
+              onChange={value => {
+                const target = targets.find(status => status === value)
+                if (!locked && target) applyUpdate({ status: target }, statusFeedback(task.status, target))
+              }}
+            />
+          )}
+          {detail && manager && !archived && (
+            <AssignmentControl
+              key={task.revision}
+              context={context}
+              currentId={task.assigneeUserId}
+              locked={locked}
+              onAssign={assigneeUserId => applyUpdate({ assigneeUserId }, 'Поручение отправлено на принятие')}
+            />
+          )}
+          {detail && canChangeStatus && (
+            <Button
+              className="rb-button rb-secondary"
+              variant="secondary"
+              type="button"
+              disabled={locked}
+              onClick={openEdit}
+            >
+              Редактировать
+            </Button>
+          )}
+          {detail && canChangeStatus && (
+            <Button
+              className="rb-button rb-secondary"
+              variant="secondary"
+              type="button"
+              disabled={locked}
+              onClick={() => {
+                if (archived) applyUpdate({ archived: false }, 'Поручение восстановлено из архива')
+                else setArchiveConfirm(true)
+              }}
+            >
+              {archived ? 'Восстановить из архива' : 'В архив'}
+            </Button>
+          )}
+          {task.source && <SourceLink source={task.source} navigation={context} />}
+          {detail && trackerCopyEnabled && (
+            <Button
+              className="rb-button rb-secondary"
+              variant="secondary"
+              type="button"
+              iconLeft={<BoardIcon name={copied ? 'check' : 'copy'} />}
+              onClick={() => void copyForTracker()}
+            >
+              {copied ? 'Скопировано' : 'Скопировать для трекера'}
+            </Button>
+          )}
+        </CardActions>
+      )}
+      {detail && !showEdit && trackerCopyEnabled && manualCopy && (
         <TrackerFallback className="rb-tracker-fallback">
           <TrackerFallbackTitle className="rb-tracker-fallback-title">
             Скопируйте текст для трекера вручную
