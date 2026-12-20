@@ -24,6 +24,11 @@ export const boardTheme = {
     lg: '16px',
     pill: '999px',
   },
+  spacing: {
+    compactCard: '15px',
+    detailCard: 'clamp(16px, 3vw, 24px)',
+    cardSection: '12px',
+  },
   shadows: {
     sm: '0 1px 2px rgba(16, 63, 54, 0.05), 0 4px 12px rgba(16, 63, 54, 0.04)',
     card: '0 1px 2px rgba(16, 63, 54, 0.05), 0 4px 12px rgba(16, 63, 54, 0.04)',
@@ -119,11 +124,11 @@ export const boardGlobalStyles = css`
   }
 
   @container task (max-width: 300px) {
-    .replica-board .rb-assignment-select [role='combobox'] {
+    .replica-board .rb-actions [role='combobox'] {
       min-height: 44px;
     }
 
-    .replica-board .rb-actions button {
+    .replica-board .rb-actions button:not([role='combobox']) {
       flex: 1 1 100%;
       min-width: 0;
       min-height: 44px;

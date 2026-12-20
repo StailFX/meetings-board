@@ -824,8 +824,22 @@ export const ActivityList = styled.ol`
 
 export const EditFormGrid = styled.form`
   display: grid;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: ${({ theme }) => theme.spacing.cardSection};
   margin: 12px 0;
+
+  .rb-tracker-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+    > * { min-width: 0; width: 100%; }
+
+    @container task (min-width: 540px) {
+      grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr);
+    }
+  }
+
   padding: 14px;
   border-radius: 12px;
   background: #f8faf7;
@@ -867,7 +881,7 @@ export const TaskCardSurface = styled('article', transient)<{
       content-visibility: auto;
       contain-intrinsic-size: auto 210px;
     `}
-  padding: ${({ $detail }) => ($detail ? 'clamp(16px, 3vw, 24px)' : '16px')};
+  padding: ${({ theme, $detail }) => ($detail ? theme.spacing.detailCard : theme.spacing.compactCard)};
   max-width: ${({ $detail }) => ($detail ? '780px' : 'none')};
   background: ${({ theme }) => theme.surface};
   border: 1px solid
@@ -937,6 +951,22 @@ export const TaskCardSurface = styled('article', transient)<{
         gap: 8px;
       }
     `}
+`
+
+export const CompactTaskSummary = styled.div`
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 10px;
+  color: ${({ theme }) => theme.muted};
+  font-size: 13px;
+  line-height: 1.4;
+
+  .rb-due {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
 `
 
 export const CardHead = styled.div`
@@ -1023,9 +1053,9 @@ export const TaskMeta = styled.dl`
   @media (max-width: 420px) {
     &&.rb-task-meta {
       grid-template-columns: minmax(0, 1fr);
-      gap: 2px;
+      gap: 5px;
       dt { padding: 0; border: 0; }
-      dd { padding: 0; }
+      dd { padding: 0 0 10px; }
       dd + dt { margin-top: 8px; }
     }
   }
@@ -1057,8 +1087,16 @@ export const CardActions = styled.div`
   align-items: center;
   gap: 10px;
   margin-top: auto;
-  padding-top: 14px;
-  border-top: 1px solid rgba(16, 63, 54, 0.07);
+  padding-top: 10px;
+
+  > .rb-status-select {
+    flex: 0 1 124px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  > .rb-pending-note { flex-basis: 100%; }
+  > .rb-status-select + .rb-source { padding-inline: 8px; }
+
 
   &:empty { display: none; }
 

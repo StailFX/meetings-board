@@ -56,6 +56,7 @@ import {
   BrandMarkBar,
   CardActions,
   CardHead,
+  CompactTaskSummary,
   ColumnEmpty,
   ColumnsGrid,
   CountBadge,
@@ -1371,14 +1372,14 @@ export const TaskCard = memo(function TaskCard({
         </EditFormGrid>
       )}
       {!detail && (
-        <div className="rb-summary">
+        <CompactTaskSummary className="rb-summary">
           <div>
             <span>{task.meetingTitle ?? task.meetingId}</span>
             {' · '}
             <span>{task.assignee || 'Не назначен'}</span>
           </div>
           <div className="rb-due"><DueDate value={task.dueDate} overdue={overdue} /></div>
-        </div>
+        </CompactTaskSummary>
       )}
       {detail && !showEdit && (
         <TaskMeta className="rb-task-meta">
@@ -1459,9 +1460,9 @@ export const TaskCard = memo(function TaskCard({
               </Button>
             </>
           )}
-          {auth && !task.assigneeUserId && (detail || pending) && (
+          {auth && !task.assigneeUserId && (detail || (!archived && !rejected)) && (
             <PendingNote className="rb-muted rb-pending-note">
-              {detail ? 'Исполнитель не привязан к участнику команды.' : 'Нет связи с участником команды'}
+              {detail ? 'Исполнитель не привязан к участнику команды.' : 'Исполнитель не привязан к участнику'}
               {detail && !manager && ' Обратитесь к владельцу или ведущему.'}
             </PendingNote>
           )}
