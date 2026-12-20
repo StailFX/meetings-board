@@ -64,6 +64,9 @@ test.each([
 })
 
 test('standalone loading, role changes and navigation leave the embedded board mounted', async () => {
+  const board = await import('../src/entry')
+  // RemoteSlot rejects incompatible exports before it can call mount.
+  expect(board).toMatchObject({ contractVersion: 1, mount: expect.any(Function) })
   const remote = container()
   const standalone = container()
   let finish!: (result: Task[]) => void
@@ -71,7 +74,7 @@ test('standalone loading, role changes and navigation leave the embedded board m
   jest.spyOn(stand, 'createStandBoard').mockReturnValue({ ...services(), listTasks: () => listing })
   let handle: { unmount(): void }
   await act(async () => {
-    handle = mount(remote, { basePath: '/', embedded: true, services: services() })
+    handle = board.mount(remote, { basePath: '/', embedded: true, services: services() })
     mount(entry.default, standalone)
   })
   try {
