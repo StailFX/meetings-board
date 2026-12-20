@@ -96,6 +96,11 @@ export const allowedTransitions: Record<TaskStatus, readonly TaskStatus[]> = {
   done: ['in_progress'],
 }
 
+export function statusTargets(task: Task): readonly TaskStatus[] {
+  if (task.archived || task.assignmentState === 'pending' || task.assignmentState === 'rejected') return []
+  return allowedTransitions[task.status]
+}
+
 export function canMoveTaskStatus(from: TaskStatus, to: TaskStatus): boolean {
   return from !== to && allowedTransitions[from].includes(to)
 }
@@ -172,7 +177,7 @@ export function applyTaskUpdate(task: Task, command: TaskCommand, actor: string 
   }
 
   if (patch.status !== undefined) {
-    if (task.assignmentState === 'pending' || task.assignmentState === 'rejected' || !canMoveTaskStatus(task.status, patch.status)) {
+    if (!statusTargets(task).includes(patch.status)) {
       throw new Error('Этот переход недоступен для текущего статуса поручения.')
     }
     return { ...task, status: patch.status, revision: task.revision + 1 }

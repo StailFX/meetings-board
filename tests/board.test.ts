@@ -88,3 +88,20 @@ test('isIsoDate accepts valid calendar dates and rejects empty or malformed valu
     expect(isIsoDate(invalid)).toBe(false)
   }
 })
+
+test.each([
+  { archived: true },
+  { assignmentState: 'pending' as const },
+  { assignmentState: 'rejected' as const },
+  { status: 'done' as const },
+])('blocks illegal moves for %j', state => {
+  const task = { ...tasks[0], ...state }
+  expect(() => applyTaskUpdate(task, {
+    ...accept, patch: { status: task.status === 'done' ? 'todo' : 'done' },
+  }, 'Анна')).toThrow(/переход недоступен/)
+})
+
+test('direct completion increments the revision once', () => {
+  expect(applyTaskUpdate(tasks[0], { ...accept, patch: { status: 'done' } }, 'Анна'))
+    .toMatchObject({ status: 'done', revision: 2 })
+})
