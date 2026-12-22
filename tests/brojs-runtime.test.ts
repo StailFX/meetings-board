@@ -127,4 +127,25 @@ describe('loadBrojsRuntime', () => {
     })
     expect(runtime.trackerCopyEnabled).toBe(false)
   })
+
+  test('normalizes uppercase hostnames and unwraps default-exported BroJS virtual modules', async () => {
+    const runtime = await loadBrojsRuntime({
+      location: { hostname: 'IFT-1.BROJS.RU', search: '' },
+      systemImport: async () => ({
+        default: {
+          getConfigValue: (key: string) => (key === 'meetings-board.api' ? '/custom-api/' : undefined),
+          getFeatureValue: () => false,
+          getNavigationValue: () => '/meetings-intake/',
+        },
+      }),
+    })
+    expect(runtime).toEqual({
+      apiBaseUrl: '/custom-api',
+      trackerCopyEnabled: false,
+      homeHref: '/meetings-intake',
+    })
+    expect(resolveSafeApiBaseUrl(undefined, { hostname: 'STATIC.BROJS.RU' }))
+      .toBe('https://replica.readmepls.ru/api')
+    expect(resolveSafeHomeHref(undefined, { hostname: 'IFT-1.BROJS.RU' })).toBe('/meetings-intake')
+  })
 })

@@ -40,14 +40,20 @@ export function BoardStoreProvider({
   children: ReactNode
 }) {
   const existingRedux = useContext(ReactReduxContext)
+  const existingStore = existingRedux?.store
+  const hasBoardSlice = useMemo(() => {
+    if (!existingStore || typeof existingStore.getState !== 'function') return false
+    const state: unknown = existingStore.getState()
+    return typeof state === 'object' && state !== null && 'board' in state
+  }, [existingStore])
   const initialFlag = useRef(initialTrackerCopyEnabled)
   const localStore = useMemo(
     () =>
       store ??
-      (existingRedux?.store
+      (hasBoardSlice
         ? undefined
         : createBoardStore({ trackerCopyEnabled: initialFlag.current })),
-    [store, existingRedux?.store],
+    [store, hasBoardSlice],
   )
 
   if (!localStore) {

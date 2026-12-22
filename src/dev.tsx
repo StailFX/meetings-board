@@ -11,7 +11,8 @@ const roles = ['Анна', 'Олег', 'Редактор']
 const roleKey = 'replica-board-preview-actor'
 const savedRole = sessionStorage.getItem(roleKey)
 const actor = roles.find(role => role === savedRole) ?? roles[0]
-createRoot(document.getElementById('demo-role')!).render(
+const DEV_ROOT_OPTIONS = { identifierPrefix: 'replica-board-' } as const
+createRoot(document.getElementById('demo-role')!, DEV_ROOT_OPTIONS).render(
   <Select
     aria-label="Демороль"
     size="sm"
@@ -29,7 +30,7 @@ const route = location.pathname
 if (route.startsWith('/sources/')) {
   const segment = fixture.segments.find(item => sourcePath({ meetingId: item.meetingId, segmentId: item.id }) === route)
   const task = fixture.tasks.find(item => item.source.segmentId === segment?.id && item.meetingId === segment.meetingId)
-  createRoot(element).render(
+  createRoot(element, DEV_ROOT_OPTIONS).render(
     <BoardEmotionProvider>
       <BoardSection as="main" className="replica-board">
         <BoardHeader className="rb-header">

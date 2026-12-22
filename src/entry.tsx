@@ -40,7 +40,7 @@ export function mount(arg1: unknown, arg2?: unknown) {
       trackerCopyEnabled,
     }
     const store = createBoardStore({ trackerCopyEnabled })
-    const root = createRoot(arg1)
+    const root = createRoot(arg1, { identifierPrefix: 'replica-board-' })
     root.render(
       <BoardEmotionProvider>
         <Provider store={store}>
@@ -60,7 +60,7 @@ export function mount(arg1: unknown, arg2?: unknown) {
   const generation = ++standaloneMountGeneration
   const initialRuntime = getInitialBrojsRuntime()
   const store = createBoardStore({ trackerCopyEnabled: initialRuntime.trackerCopyEnabled })
-  const root = createRoot(arg2)
+  const root = createRoot(arg2, { identifierPrefix: 'replica-board-' })
   standaloneRoot = root
 
   const renderStandalone = (runtime: StandaloneBoardProps) => {

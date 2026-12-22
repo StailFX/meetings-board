@@ -96,3 +96,35 @@ test('upgrading a v1 preview retains saved tasks and allows writes with receipts
   await expect(board.updateTask(command)).resolves.toEqual({ revision: 5 })
   await expect(board.updateTask(command)).resolves.toEqual({ revision: 5 })
 })
+
+test('request ID idempotency compares edit fields, externalRef and rejectionReason', async () => {
+  const board = demoBoard('Анна')
+  await board.updateTask(accept)
+  const editCmd: TaskCommand = {
+    taskId: 't1',
+    expectedRevision: 2,
+    requestId: 'edit-t1',
+    patch: {
+      title: 'Новое название',
+      dueDate: '2026-12-20',
+      notes: 'Уточнение',
+      archived: false,
+      externalRef: { key: 'REP-1', url: 'https://linear.app/rep/issue/REP-1' },
+    },
+  }
+  await expect(board.updateTask(editCmd)).resolves.toEqual({ revision: 3 })
+  // Structurally identical replay succeeds idempotently
+  await expect(board.updateTask({
+    ...editCmd,
+    patch: { ...editCmd.patch, externalRef: { key: 'REP-1', url: 'https://linear.app/rep/issue/REP-1' } },
+  })).resolves.toEqual({ revision: 3 })
+  // Changing any edit field with the same requestId conflicts
+  await expect(board.updateTask({
+    ...editCmd,
+    patch: { ...editCmd.patch, title: 'Другое название' },
+  })).rejects.toThrow('Идентификатор запроса уже использован для другой команды')
+  await expect(board.updateTask({
+    ...editCmd,
+    patch: { ...editCmd.patch, externalRef: { key: 'REP-2', url: 'https://linear.app/rep/issue/REP-2' } },
+  })).rejects.toThrow('Идентификатор запроса уже использован для другой команды')
+})

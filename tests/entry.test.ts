@@ -63,39 +63,70 @@ test.each([
   expect(screen.queryByRole('heading', { name: task.title })).toBeNull()
 })
 
-test('standalone loading, role changes and navigation leave the embedded board mounted', async () => {
+test('exposes RemoteSlot v1 contract, prefixes React IDs and shows aria-busy skeleton while loading', async () => {
   const board = await import('../src/entry')
   // RemoteSlot rejects incompatible exports before it can call mount.
   expect(board).toMatchObject({ contractVersion: 1, mount: expect.any(Function) })
-  const remote = container()
   const standalone = container()
   let finish!: (result: Task[]) => void
   const listing = new Promise<Task[]>(resolve => { finish = resolve })
   jest.spyOn(stand, 'createStandBoard').mockReturnValue({ ...services(), listTasks: () => listing })
-  let handle: { unmount(): void }
   await act(async () => {
-    handle = board.mount(remote, { basePath: '/', embedded: true, services: services() })
+    mount(entry.default, standalone)
+  })
+  const main = within(screen.getByRole('main'))
+  expect(main.getByRole('link', { name: 'Реплика' }).getAttribute('href')).toBe('/')
+  const loadingStatus = main.getByRole('status')
+  expect(loadingStatus.getAttribute('aria-busy')).toBe('true')
+  expect(loadingStatus.textContent).toContain('Загружаем поручения')
+
+  await act(async () => finish([task]))
+  const statusSelect = main.getByRole('combobox', { name: `Статус поручения: ${task.title}` })
+  expect(statusSelect).toBeTruthy()
+  const prefixedNodes = standalone.querySelectorAll('[id*="replica-board-"]')
+  expect(prefixedNodes.length).toBeGreaterThan(0)
+})
+
+test('standalone actor switching updates controls, persists across remount and supports hash navigation', async () => {
+  const standalone = container()
+  jest.spyOn(stand, 'createStandBoard').mockReturnValue(services())
+  await act(async () => {
+    mount(entry.default, standalone)
+  })
+  const main = within(screen.getByRole('main'))
+  expect(main.getByRole('combobox', { name: `Статус поручения: ${task.title}` })).toBeTruthy()
+
+  fireEvent.click(main.getByRole('combobox', { name: 'Участник' }))
+  fireEvent.click(screen.getByRole('option', { name: 'Олег' }))
+  expect(main.queryByRole('combobox', { name: `Статус поручения: ${task.title}` })).toBeNull()
+
+  await act(async () => {
+    history.replaceState(null, '', '/#' + route)
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+  expect(main.getByRole('button', copy)).toBeTruthy()
+
+  act(unmount)
+  await act(async () => mount(entry.default, standalone))
+  expect(screen.getByRole('combobox', { name: 'Участник' }).textContent).toContain('Олег')
+})
+
+test('unmounting standalone and embedded boards independently leaves the sibling mounted', async () => {
+  const remote = container()
+  const standalone = container()
+  jest.spyOn(stand, 'createStandBoard').mockReturnValue(services())
+  let handle!: { unmount(): void }
+  await act(async () => {
+    handle = mount(remote, { basePath: '/', embedded: true, services: services() })
     mount(entry.default, standalone)
   })
   try {
-    const main = within(screen.getByRole('main'))
-    expect(main.getByRole('link', { name: 'Реплика' }).getAttribute('href')).toBe('/')
-    expect(main.getByRole('status').textContent).toContain('Загружаем поручения')
-    await act(async () => finish([task]))
-    expect(main.getByRole('combobox', { name: `Статус поручения: ${task.title}` })).toBeTruthy()
-    fireEvent.click(main.getByRole('combobox', { name: 'Участник' }))
-    fireEvent.click(screen.getByRole('option', { name: 'Олег' }))
-    expect(main.queryByRole('combobox', { name: `Статус поручения: ${task.title}` })).toBeNull()
-    await act(async () => {
-      history.replaceState(null, '', '/#' + route)
-      window.dispatchEvent(new HashChangeEvent('hashchange'))
-    })
-    expect(main.getByRole('button', copy)).toBeTruthy()
+    expect(within(remote).getByRole('heading', { name: task.title })).toBeTruthy()
     act(unmount)
     expect(screen.queryByRole('main')).toBeNull()
     expect(within(remote).getByRole('heading', { name: task.title })).toBeTruthy()
     await act(async () => mount(entry.default, standalone))
-    expect(screen.getByRole('combobox', { name: 'Участник' }).textContent).toContain('Олег')
+    expect(screen.getByRole('main')).toBeTruthy()
   } finally {
     act(() => handle.unmount())
   }

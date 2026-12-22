@@ -70,7 +70,6 @@ export const boardReducer = boardSlice.reducer
 
 type WithBoardState = { board: BoardSliceState }
 
-export const selectBoardState = (state: WithBoardState): BoardSliceState => state.board
 export const selectMeetingFilter = (state: WithBoardState): string => state.board.meetingFilter
 export const selectAssigneeFilter = (state: WithBoardState): string => state.board.assigneeFilter
 export const selectStatusMessage = (state: WithBoardState): BoardStatusMessage | null => state.board.statusMessage

@@ -1,5 +1,8 @@
 import fixture from '../fixtures/team_board_sample.json'
-import { applyTaskUpdate, samePersonName, type BoardServices, type Task, type TaskChange, type TaskCommand } from './board'
+import { matchesCommand, type Receipt, type UpdateResult } from './demo/receipts'
+import { samePersonName } from './domain/sections'
+import { applyTaskUpdate } from './domain/transitions'
+import type { BoardServices, Task, TaskChange } from './domain/types'
 
 const database = 'replica-board-preview'
 const store = 'tasks'
@@ -7,9 +10,6 @@ const receipts = 'taskReceipts'
 const channel = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel(database)
 const meetings = new Map(fixture.meetings.map(meeting => [meeting.id, meeting.title]))
 let connection: Promise<IDBDatabase> | undefined
-
-type UpdateResult = { revision: number }
-type Receipt = TaskCommand & UpdateResult & { actor?: string }
 
 function openBoard(): Promise<IDBDatabase> {
   if (!connection) {
@@ -53,13 +53,6 @@ async function readTasks<Result>(read: (tasks: IDBObjectStore) => IDBRequest<Res
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
   })
-}
-
-function matchesCommand(receipt: Receipt, command: TaskCommand, actor: string | undefined) {
-  const sameActor = (!receipt.actor && !actor) || samePersonName(receipt.actor, actor)
-  return sameActor && receipt.taskId === command.taskId &&
-    receipt.expectedRevision === command.expectedRevision && receipt.patch.status === command.patch.status &&
-    receipt.patch.assignmentState === command.patch.assignmentState
 }
 
 export function demoBoard(actor: string | undefined): BoardServices {

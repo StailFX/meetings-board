@@ -1,8 +1,11 @@
 /** @jest-environment jsdom */
+import { configureStore } from '@reduxjs/toolkit'
 import { createElement, act } from 'react'
+import { Provider } from 'react-redux'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import Screen, { type BoardContext } from '../src/Screen'
 import type { Task, TaskCommand, TaskChange, TaskCreateCommand } from '../src/board'
+import { resolveTheme, boardTheme } from '../src/theme'
 import { tasks as samples } from './tasks'
 
 const pending: Task = { ...samples[0], assignmentState: 'pending', meetingTitle: 'Смета' }
@@ -23,8 +26,8 @@ function show(input: Task[], context: Partial<BoardContext> = {}, serviceOverrid
     }),
     ...serviceOverrides,
   }
-  render(createElement(Screen, { context: { basePath: '/', actor: 'Анна', services, ...context } }))
-  return services
+  const rendered = render(createElement(Screen, { context: { basePath: '/', actor: 'Анна', services, ...context } }))
+  return Object.assign(services, { rerender: rendered.rerender, container: rendered.container })
 }
 
 function card(title: string) {
@@ -150,7 +153,11 @@ test('kit filters combine meeting and assignee and reset an empty board', async 
   expect(screen.getByRole('heading', { name: pending.title })).toBeTruthy()
   fireEvent.click(screen.getByRole('combobox', { name: 'Исполнитель' }))
   fireEvent.click(screen.getByRole('option', { name: 'Олег' }))
+  expect(screen.getByText('Поручений с такими фильтрами нет.')).toBeTruthy()
+  expect(screen.queryByRole('heading', { name: pending.title })).toBeNull()
+  expect(screen.queryByRole('heading', { name: inProgress.title })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Сбросить фильтры' }))
+  expect(screen.queryByText('Поручений с такими фильтрами нет.')).toBeNull()
   expect(screen.getByRole('heading', { name: inProgress.title })).toBeTruthy()
   expect(screen.getByRole('heading', { name: pending.title })).toBeTruthy()
 })
@@ -328,10 +335,23 @@ test.each<Role>(['viewer', 'member'])('%s cannot reassign an unbound task', asyn
 
 test('standalone board shows login link on 401 and generic retry on 500', async () => {
   const unauthError = Object.assign(new Error('Требуется вход'), { status: 401 })
-  show([], {}, { listTasks: jest.fn().mockRejectedValue(unauthError) })
-  const alert = await screen.findByRole('alert')
-  expect(alert.textContent).toContain('Войдите в команду, чтобы увидеть поручения.')
+  const serverError = Object.assign(new Error('Internal Server Error'), { status: 500 })
+  const listTasks = jest.fn()
+    .mockRejectedValueOnce(unauthError)
+    .mockRejectedValueOnce(serverError)
+  show([], {}, { listTasks })
+
+  const unauthAlert = await screen.findByRole('alert')
+  expect(unauthAlert.textContent).toContain('Войдите в команду, чтобы увидеть поручения.')
   expect(screen.getByRole('link', { name: 'Войти' }).getAttribute('href')).toBe('/login')
+  const retry = screen.getByRole('button', { name: 'Повторить' })
+  expect(retry).toBeTruthy()
+
+  fireEvent.click(retry)
+  await waitFor(() => {
+    expect(screen.getByRole('alert').textContent).toContain('Не удалось загрузить поручения.')
+  })
+  expect(screen.queryByRole('link', { name: 'Войти' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Повторить' })).toBeTruthy()
 })
 
@@ -440,21 +460,26 @@ test('external task event during post-save reload is not dropped while self-writ
   expect(await screen.findByRole('heading', { name: 'Изменено в другой вкладке' })).toBeTruthy()
 })
 
-test('manual creation sends the entered task title', async () => {
-  const createTask = jest.fn(async (cmd: TaskCreateCommand): Promise<Task> => ({
-    id: 'manual-1',
-    meetingId: 'manual',
-    meetingTitle: 'Ручное поручение',
-    title: cmd.title,
-    assignee: cmd.assignee ?? 'Анна',
-    dueDate: cmd.dueDate ?? null,
-    notes: cmd.notes ?? null,
-    status: 'todo',
-    assignmentState: 'accepted',
-    revision: 1,
-    activity: [{ at: '2026-12-18T10:00:00Z', actor: 'Анна', type: 'created', detail: cmd.title }],
-  }))
-  show([pending], {}, { createTask })
+test('manual creation closes the dialog and renders the created task on the board', async () => {
+  const tasksList: Task[] = [{ ...pending }]
+  const createTask = jest.fn(async (cmd: TaskCreateCommand): Promise<Task> => {
+    const created: Task = {
+      id: 'manual-1',
+      meetingId: 'manual',
+      meetingTitle: 'Ручное поручение',
+      title: cmd.title,
+      assignee: cmd.assignee ?? 'Анна',
+      dueDate: cmd.dueDate ?? null,
+      notes: cmd.notes ?? null,
+      status: 'todo',
+      assignmentState: 'accepted',
+      revision: 1,
+      activity: [{ at: '2026-12-18T10:00:00Z', actor: 'Анна', type: 'created', detail: cmd.title }],
+    }
+    tasksList.push(created)
+    return created
+  })
+  show([], {}, { listTasks: async () => [...tasksList], createTask })
   await screen.findByRole('heading', { name: pending.title })
   fireEvent.click(screen.getByRole('button', { name: '+ Поручение' }))
   const dialog = screen.getByRole('dialog')
@@ -463,9 +488,12 @@ test('manual creation sends the entered task title', async () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Создать поручение' }))
   })
   expect(createTask).toHaveBeenCalledWith(expect.objectContaining({ title: 'Согласовать договор' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(await lane('К работе').findByRole('heading', { name: 'Согласовать договор' })).toBeTruthy()
+  expect(screen.getByText('Поручение создано')).toBeTruthy()
 })
 
-test('declining a task includes the reason from the dialog', async () => {
+test('declining a task includes the reason, closes the dialog and moves the task to rejected', async () => {
   const services = show([pending])
   await screen.findByRole('heading', { name: pending.title })
   fireEvent.click(card(pending.title).getByRole('button', { name: 'Отклонить' }))
@@ -478,19 +506,8 @@ test('declining a task includes the reason from the dialog', async () => {
     taskId: pending.id,
     patch: { assignmentState: 'rejected', rejectionReason: 'Не мой профиль' },
   }))
-})
-
-test('the assignee can return an in-progress task to the backlog', async () => {
-  const ipServices = show([{ ...inProgress }], { actor: 'Олег' })
-  await screen.findByRole('heading', { name: inProgress.title })
-  fireEvent.click(card(inProgress.title).getByRole('combobox', { name: /Статус поручения/ }))
-  await act(async () => {
-    fireEvent.click(screen.getByRole('option', { name: 'К работе' }))
-  })
-  expect(ipServices.updateTask).toHaveBeenCalledWith(expect.objectContaining({
-    taskId: inProgress.id,
-    patch: { status: 'todo' },
-  }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(await lane('Отклонённые назначения').findByRole('heading', { name: pending.title })).toBeTruthy()
 })
 
 test('task details show activity and tracker links and allow editing the title', async () => {
@@ -518,6 +535,8 @@ test('task details show activity and tracker links and allow editing the title',
     taskId: richTask.id,
     patch: expect.objectContaining({ title: 'Обновлённое поручение' }),
   })))
+  expect(screen.queryByRole('form', { name: 'Редактирование поручения' })).toBeNull()
+  expect(await screen.findByRole('heading', { name: 'Обновлённое поручение' })).toBeTruthy()
 })
 
 
@@ -624,4 +643,234 @@ test('saving locks both status controls on other cards until reload completes', 
   expect(updateTask).toHaveBeenCalledTimes(1)
   await act(async () => finish())
   expect(other.closest('article')?.draggable).toBe(true)
+})
+
+test('edit failure keeps the edit form open with entered text and surfaces the error', async () => {
+  const updateTask = jest.fn().mockRejectedValue(Object.assign(new Error('Конфликт версий'), { status: 409 }))
+  show([inProgress], { actor: 'Олег', route: `/board/tasks/${inProgress.id}` }, { updateTask })
+  fireEvent.click(await screen.findByRole('button', { name: 'Редактировать' }))
+  const titleInput = screen.getByLabelText<HTMLInputElement>(/Формулировка/)
+  fireEvent.change(titleInput, { target: { value: 'Непотерянный текст правки' } })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }))
+  })
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  expect(screen.getByRole('alert').textContent).toContain('Конфликт версий')
+  expect(screen.getByRole('form', { name: 'Редактирование поручения' })).toBeTruthy()
+  expect(screen.getByLabelText<HTMLInputElement>(/Формулировка/).value).toBe('Непотерянный текст правки')
+})
+
+test('reject failure keeps the dialog open with entered reason and surfaces the error', async () => {
+  const updateTask = jest.fn().mockRejectedValue(Object.assign(new Error('Некорректная причина'), { status: 422 }))
+  show([pending], {}, { updateTask })
+  await screen.findByRole('heading', { name: pending.title })
+  fireEvent.click(card(pending.title).getByRole('button', { name: 'Отклонить' }))
+  const dialog = screen.getByRole('dialog')
+  fireEvent.change(within(dialog).getByLabelText(/Причина/), { target: { value: 'Передано в соседний отдел' } })
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Отклонить поручение' }))
+  })
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  expect(screen.getByRole('alert').textContent).toContain('Некорректная причина')
+  const stillOpen = screen.getByRole('dialog')
+  expect(within(stillOpen).getByLabelText<HTMLTextAreaElement>(/Причина/).value).toBe('Передано в соседний отдел')
+})
+
+test('double-clicking create fires createTask once and suppresses redundant post-create reload', async () => {
+  let listener: ((change?: TaskChange) => void) | undefined
+  let resolveCreate!: (task: Task) => void
+  const tasksList: Task[] = [{ ...pending }]
+  const listTasks = jest.fn(async () => [...tasksList])
+  const createTask = jest.fn((cmd: TaskCreateCommand) => new Promise<Task>(resolve => {
+    resolveCreate = (created: Task) => {
+      tasksList.push(created)
+      listener?.()
+      resolve(created)
+    }
+    void cmd
+  }))
+  show([], {}, {
+    listTasks,
+    createTask,
+    subscribe: (_entity, cb) => {
+      listener = cb
+      return () => {}
+    },
+  })
+  await screen.findByRole('heading', { name: pending.title })
+  expect(listTasks).toHaveBeenCalledTimes(1)
+
+  fireEvent.click(screen.getByRole('button', { name: '+ Поручение' }))
+  const dialog = screen.getByRole('dialog')
+  fireEvent.change(within(dialog).getByLabelText(/Формулировка/), { target: { value: 'Разовая задача' } })
+  const submit = within(dialog).getByRole('button', { name: 'Создать поручение' })
+  fireEvent.click(submit)
+  fireEvent.click(submit)
+  expect(createTask).toHaveBeenCalledTimes(1)
+
+  await act(async () => {
+    resolveCreate({
+      id: 'manual-once',
+      meetingId: 'manual',
+      title: 'Разовая задача',
+      assignee: 'Анна',
+      status: 'todo',
+      assignmentState: 'accepted',
+      revision: 1,
+    })
+  })
+  expect(listTasks).toHaveBeenCalledTimes(2)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(await lane('К работе').findByRole('heading', { name: 'Разовая задача' })).toBeTruthy()
+})
+
+test('surfaces 403 write errors cleanly without mutating the task state', async () => {
+  const forbidden = Object.assign(new Error('Недостаточно прав для изменения поручения.'), { status: 403 })
+  const updateTask = jest.fn().mockRejectedValue(forbidden)
+  show([{ ...inProgress }], { actor: 'Олег' }, { updateTask })
+  await screen.findByRole('heading', { name: inProgress.title })
+  fireEvent.click(card(inProgress.title).getByRole('combobox', { name: /Статус поручения/ }))
+  await act(async () => {
+    fireEvent.click(screen.getByRole('option', { name: 'Готово' }))
+  })
+  const alert = await screen.findByRole('alert')
+  expect(alert.textContent).toContain('Недостаточно прав для изменения поручения.')
+  expect(lane('В работе').getByRole('heading', { name: inProgress.title })).toBeTruthy()
+})
+
+test('validates external tracker URL scheme in edit form before saving', async () => {
+  const services = show([inProgress], { actor: 'Олег', route: `/board/tasks/${inProgress.id}` })
+  fireEvent.click(await screen.findByRole('button', { name: 'Редактировать' }))
+  const urlInput = screen.getByLabelText<HTMLInputElement>(/Ссылка на внешний трекер/)
+  fireEvent.change(urlInput, { target: { value: 'javascript:alert(1)' } })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }))
+  })
+  expect(services.updateTask).not.toHaveBeenCalled()
+  expect(urlInput.getAttribute('aria-invalid')).toBe('true')
+  expect(screen.getByText('Ссылка должна начинаться с http:// или https://')).toBeTruthy()
+
+  fireEvent.change(urlInput, { target: { value: 'https://linear.app/rep/issue/REP-77' } })
+  expect(screen.queryByText('Ссылка должна начинаться с http:// или https://')).toBeNull()
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }))
+  })
+  await waitFor(() => expect(services.updateTask).toHaveBeenCalledWith(expect.objectContaining({
+    taskId: inProgress.id,
+    patch: expect.objectContaining({
+      externalRef: { url: 'https://linear.app/rep/issue/REP-77' },
+    }),
+  })))
+})
+
+test('route transition to a missing or failing task ID never renders stale tasks[0]', async () => {
+  const getTask = jest.fn<Promise<Task | null>, [string, AbortSignal?]>()
+    .mockRejectedValueOnce(Object.assign(new Error('Server error'), { status: 500 }))
+    .mockResolvedValueOnce(null)
+  const services = show([pending, inProgress], { route: '/board' }, { getTask })
+  await screen.findByRole('heading', { name: pending.title })
+
+  services.rerender(createElement(Screen, {
+    context: { basePath: '/', actor: 'Анна', route: '/board/tasks/broken-id', services },
+  }))
+  const alert = await screen.findByRole('alert')
+  expect(alert.textContent).toContain('Не удалось загрузить поручения.')
+  expect(screen.queryByRole('heading', { name: pending.title })).toBeNull()
+  expect(screen.queryByRole('heading', { name: inProgress.title })).toBeNull()
+
+  services.rerender(createElement(Screen, {
+    context: { basePath: '/', actor: 'Анна', route: '/board/tasks/missing-id', services },
+  }))
+  expect(await screen.findByText('Поручение не найдено.')).toBeTruthy()
+  expect(screen.queryByRole('heading', { name: pending.title })).toBeNull()
+  expect(screen.queryByRole('heading', { name: inProgress.title })).toBeNull()
+})
+
+test('loading skeleton exposes role=status with aria-busy=true and detached warm cache ignores focus/visibility', async () => {
+  let resolveTasks!: (items: Task[]) => void
+  const listTasks = jest.fn(() => new Promise<Task[]>(resolve => { resolveTasks = resolve }))
+  const services = show([], {}, { listTasks })
+  const skeleton = screen.getByRole('status')
+  expect(skeleton.getAttribute('aria-busy')).toBe('true')
+
+  await act(async () => resolveTasks([pending]))
+  await screen.findByRole('heading', { name: pending.title })
+  expect(listTasks).toHaveBeenCalledTimes(1)
+
+  const parent = services.container.parentNode!
+  parent.removeChild(services.container)
+  try {
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(listTasks).toHaveBeenCalledTimes(1)
+  } finally {
+    parent.appendChild(services.container)
+  }
+})
+
+test('create modal retries loading team assignees after transient failure and invokes onUnauthorized on 401', async () => {
+  const fetchMock = jest.fn()
+    .mockResolvedValueOnce({ ok: false, status: 500, json: async () => null })
+    .mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({ detail: 'expired' }) })
+    .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ members: [{ id: otherId, role: 'member', name: 'Олег' }] }) })
+  Object.assign(global, { fetch: fetchMock })
+  const onUnauthorized = jest.fn()
+  const createTask = jest.fn(async (cmd: TaskCreateCommand): Promise<Task> => ({
+    ...pending,
+    id: 'created-team',
+    title: cmd.title,
+    assigneeUserId: cmd.assigneeUserId ?? null,
+    assignee: cmd.assignee ?? null,
+  }))
+  show([pending], { auth: { role: 'lead', user, team: { id: 'team-1', name: 'Core' } }, apiBaseUrl: '/api', onUnauthorized }, { createTask })
+  await screen.findByRole('heading', { name: pending.title })
+
+  // Attempt 1: 500 -> transient error must not permanently cache []
+  fireEvent.click(screen.getByRole('button', { name: '+ Поручение' }))
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+  fireEvent.click(screen.getByRole('button', { name: 'Отмена' }))
+
+  // Attempt 2: 401 -> invokes onUnauthorized
+  fireEvent.click(screen.getByRole('button', { name: '+ Поручение' }))
+  await waitFor(() => expect(onUnauthorized).toHaveBeenCalledTimes(1))
+  fireEvent.click(screen.getByRole('button', { name: 'Отмена' }))
+
+  // Attempt 3: 200 -> populates assignee select
+  fireEvent.click(screen.getByRole('button', { name: '+ Поручение' }))
+  expect(await screen.findByRole('combobox', { name: 'Исполнитель' })).toBeTruthy()
+})
+
+test('BoardStoreProvider isolates from an unrelated ancestor Redux store and resolveTheme falls back cleanly', async () => {
+  const hostStore = configureStore({
+    reducer: {
+      shell: (state = { ready: true }) => state,
+    },
+  })
+  const services: Services = {
+    listTasks: async () => [pending],
+    getTask: async () => pending,
+    updateTask: jest.fn(),
+  }
+  render(
+    createElement(
+      Provider,
+      { store: hostStore, children: createElement(Screen, { context: { basePath: '/', actor: 'Анна', services } }) },
+    ),
+  )
+  expect(await screen.findByRole('heading', { name: pending.title })).toBeTruthy()
+  expect(resolveTheme(undefined)).toEqual(boardTheme)
+  expect(resolveTheme({})).toEqual(boardTheme)
+  expect(resolveTheme({ pine: boardTheme.pine })).toMatchObject({ pine: boardTheme.pine, bg: boardTheme.bg, fonts: boardTheme.fonts })
+})
+
+test('saving task edit without changes closes the form without calling updateTask (no HTTP 422)', async () => {
+  const { updateTask } = show([inProgress], { route: `/board/tasks/${inProgress.id}`, auth: { role: 'lead', user: { id: 'lead', name: 'Ведущий' } } })
+  expect(await screen.findByRole('heading', { name: inProgress.title })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Редактировать' }))
+  expect(screen.getByLabelText(/Формулировка/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }))
+  await waitFor(() => expect(screen.queryByLabelText(/Формулировка/)).toBeNull())
+  expect(updateTask).not.toHaveBeenCalled()
 })

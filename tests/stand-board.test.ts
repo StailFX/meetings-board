@@ -209,3 +209,21 @@ test('filters tasks by assignee case-insensitively', async () => {
   const result = await createStandBoard(() => 'Анна').listTasks({ assignee: 'Анна' })
   expect(result).toEqual([upperTask])
 })
+
+test('accepts cookie-authenticated team session payloads without sessionToken', async () => {
+  ;(window.sessionStorage.getItem as jest.Mock).mockReturnValue(null)
+  const board = createStandBoard(() => 'Анна')
+  respond({ ok: true, mode: 'team', authenticated: true })
+  respond({ tasks })
+  expect(await board.listTasks({})).toEqual(tasks)
+  expect(window.sessionStorage.setItem).not.toHaveBeenCalled()
+  expect(new Headers(fetch.mock.calls[1][1].headers).get('X-Replica-Session')).toBeNull()
+  expect(fetch.mock.calls[1][1].credentials).toBe('include')
+})
+
+test('loadAssignees invokes onUnauthorized and throws 401 when team members returns 401', async () => {
+  const onUnauthorized = jest.fn()
+  respond({ detail: 'expired' }, 401)
+  await expect(loadAssignees('/team-api', undefined, onUnauthorized)).rejects.toMatchObject({ status: 401 })
+  expect(onUnauthorized).toHaveBeenCalledTimes(1)
+})
