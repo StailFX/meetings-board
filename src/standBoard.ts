@@ -1,13 +1,13 @@
+import { createStandBoard as createStandBoardImpl } from './client/boardClient'
 import {
   apiBase as apiBaseImpl,
   loadAssignees as loadAssigneesImpl,
   readSessionValue as readSessionValueImpl,
   removeSessionValue as removeSessionValueImpl,
   saveSessionValue as saveSessionValueImpl,
-  standaloneHref as standaloneHrefImpl,
   type Assignee,
 } from './client/session'
-import { createStandBoard as createStandBoardImpl } from './client/standClient'
+import { standaloneHref as standaloneHrefImpl } from './model/urlHelpers'
 
 export type { Assignee }
 

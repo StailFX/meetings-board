@@ -18,13 +18,6 @@ export function apiBase(host: string) {
   return isBrojsHost(host) ? 'https://replica.readmepls.ru/api' : '/api'
 }
 
-export function standaloneHref(path: string, host: string) {
-  if (path.startsWith('/sources/')) {
-    return host.toLowerCase() === 'ift-1.brojs.ru' ? '/meetings-intake#' + path : path
-  }
-  return '/meetings-board#' + path
-}
-
 export function readSessionValue(key: string) {
   try { return window.sessionStorage.getItem(key) } catch { return null }
 }

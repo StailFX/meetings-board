@@ -1,7 +1,8 @@
 import createCache, { type EmotionCache } from '@emotion/cache'
 import { CacheProvider, Global, ThemeProvider } from '@emotion/react'
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
-import { boardGlobalStyles, rbBarWave, rbFadeIn, rbShimmer } from './styles/boardGlobal.styles'
+import { boardGlobalStyles } from './styles/boardGlobal.styles'
+import { rbBarWave, rbFadeIn, rbShimmer } from './styles/keyframes.styles'
 import { boardTheme, resolveTheme, type BoardTheme } from './styles/themeTokens'
 
 export { boardGlobalStyles, boardTheme, rbBarWave, rbFadeIn, rbShimmer, resolveTheme }
