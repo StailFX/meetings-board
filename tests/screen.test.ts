@@ -5,6 +5,7 @@ import { Provider } from 'react-redux'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import Screen, { type BoardContext } from '../src/Screen'
 import type { Task, TaskCommand, TaskChange, TaskCreateCommand } from '../src/board'
+import { resolveTheme, boardTheme } from '../src/theme'
 import { tasks as samples } from './tasks'
 
 const pending: Task = { ...samples[0], assignmentState: 'pending', meetingTitle: 'Смета' }
@@ -14,14 +15,18 @@ type Services = NonNullable<BoardContext['services']>
 type Role = NonNullable<BoardContext['auth']>['role']
 
 function show(input: Task[], context: Partial<BoardContext> = {}, serviceOverrides: Partial<Services> = {}) {
-  const tasks = input.map(task => ({ ...task }))
+  let tasks = input.map(task => ({ ...task }))
   const services = {
     listTasks: async () => tasks,
     getTask: async (id: string) => tasks.find(task => task.id === id),
-    updateTask: jest.fn(async ({ taskId, patch }: TaskCommand) => {
+    updateTask: jest.fn(async ({ taskId, patch, expectedRevision }: TaskCommand) => {
       const task = tasks.find(item => item.id === taskId)
       if (!task) throw new Error('Unknown task')
-      return Object.assign(task, patch)
+      if (task.revision !== expectedRevision) throw new Error('Stale revision')
+      // A server write cannot mutate the objects already rendered by React.
+      const saved = { ...task, ...patch, revision: task.revision + 1 }
+      tasks = tasks.map(item => item.id === taskId ? saved : item)
+      return saved
     }),
     ...serviceOverrides,
   }
@@ -107,13 +112,36 @@ test('an explicit date from the shell takes precedence over the local day', asyn
   expect(screen.queryByText(/Просрочено/)).toBeNull()
 })
 
+test('copy sends the quoted evidence and encoded revision to the clipboard, then clears the confirmation', async () => {
+  jest.useFakeTimers()
+  const writeText = jest.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  show([{
+    ...inProgress, quote: 'Проверю сегодня',
+    source: { meetingId: 'm/2', segmentId: 'a 1', sourceRevisionId: 'rev/7' },
+  }], { route: '/board/tasks/t2' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Скопировать для трекера' }))
+  await screen.findByRole('button', { name: 'Скопировано' })
+  expect(writeText).toHaveBeenCalledTimes(1)
+  expect(writeText).toHaveBeenCalledWith(expect.stringContaining('«Проверю сегодня»'))
+  expect(writeText).toHaveBeenCalledWith(expect.stringContaining('/sources/m%2F2/segments/a%201?'))
+  expect(writeText).toHaveBeenCalledWith(expect.stringContaining('=rev%2F7'))
+  expect(screen.queryByRole('textbox', { name: 'Текст для трекера' })).toBeNull()
+  act(() => jest.advanceTimersByTime(2000))
+  expect(screen.getByRole('button', { name: 'Скопировать для трекера' })).toBeTruthy()
+})
+
 test('tracker text remains selectable if copying is blocked', async () => {
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true, value: { writeText: jest.fn().mockRejectedValue(new Error('Clipboard blocked')) },
   })
   show([inProgress], { route: `/board/tasks/${inProgress.id}` })
   fireEvent.click(await screen.findByRole('button', { name: 'Скопировать для трекера' }))
-  expect((await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Текст для трекера' })).value).toContain(inProgress.title)
+  const fallback = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Текст для трекера' })
+  expect(fallback.value).toContain('Источник: /sources/m2/segments/t2-s')
+  fallback.focus()
+  expect([fallback.selectionStart, fallback.selectionEnd]).toEqual([0, fallback.value.length])
+  expect(screen.queryByRole('button', { name: 'Скопировано' })).toBeNull()
 })
 
 test('the assigned user can reopen a completed card', async () => {
@@ -532,7 +560,7 @@ test('task details show activity and tracker links and allow editing the title',
   })
   await waitFor(() => expect(detailServices.updateTask).toHaveBeenCalledWith(expect.objectContaining({
     taskId: richTask.id,
-    patch: expect.objectContaining({ title: 'Обновлённое поручение' }),
+    patch: { title: 'Обновлённое поручение' },
   })))
   expect(screen.queryByRole('form', { name: 'Редактирование поручения' })).toBeNull()
   expect(await screen.findByRole('heading', { name: 'Обновлённое поручение' })).toBeTruthy()
@@ -562,7 +590,7 @@ test('archiving requires confirmation and can be reversed from the task detail',
   fireEvent.click(restore)
   await screen.findByRole('button', { name: 'В архив' })
   expect(services.updateTask).toHaveBeenCalledWith(expect.objectContaining({
-    taskId: inProgress.id, patch: { archived: false },
+    taskId: inProgress.id, expectedRevision: inProgress.revision + 1, patch: { archived: false },
   }))
 })
 
@@ -836,19 +864,29 @@ test('create modal retries loading team assignees after transient failure and in
   await waitFor(() => expect(onUnauthorized).toHaveBeenCalledTimes(1))
   fireEvent.click(screen.getByRole('button', { name: 'Отмена' }))
 
-  // Attempt 3: 200 -> populates assignee select
+  // The board behind the dialog has its own identically named filter.
   fireEvent.click(screen.getByRole('button', { name: '+ Поручение' }))
-  expect(await screen.findByRole('combobox', { name: 'Исполнитель' })).toBeTruthy()
+  const dialog = within(screen.getByRole('dialog'))
+  fireEvent.click(await dialog.findByRole('combobox', { name: 'Исполнитель' }))
+  fireEvent.click(screen.getByRole('option', { name: 'Олег' }))
+  fireEvent.change(dialog.getByLabelText(/Формулировка/), { target: { value: '  Проверить акт  ' } })
+  fireEvent.click(dialog.getByRole('button', { name: 'Создать поручение' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(createTask).toHaveBeenCalledTimes(1)
+  expect(createTask).toHaveBeenCalledWith({
+    title: 'Проверить акт', assignee: 'Олег', assigneeUserId: otherId, requestId: expect.stringMatching(/\S/),
+  })
 })
 
-test('BoardStoreProvider isolates from an unrelated ancestor Redux store', async () => {
+test('board filters work inside an unrelated Redux host without dispatching into it', async () => {
   const hostStore = configureStore({
     reducer: {
       shell: (state = { ready: true }) => state,
     },
   })
+  const dispatch = jest.spyOn(hostStore, 'dispatch')
   const services: Services = {
-    listTasks: async () => [pending],
+    listTasks: async () => [pending, inProgress],
     getTask: async () => pending,
     updateTask: jest.fn(),
   }
@@ -858,7 +896,21 @@ test('BoardStoreProvider isolates from an unrelated ancestor Redux store', async
       { store: hostStore, children: createElement(Screen, { context: { basePath: '/', actor: 'Анна', services } }) },
     ),
   )
-  expect(await screen.findByRole('heading', { name: pending.title })).toBeTruthy()
+  await screen.findByRole('heading', { name: inProgress.title })
+  fireEvent.click(screen.getByRole('combobox', { name: 'Встреча' }))
+  fireEvent.click(screen.getByRole('option', { name: 'Смета' }))
+  expect(screen.queryByText(inProgress.title)).toBeNull()
+  expect(screen.getByRole('heading', { name: pending.title })).toBeTruthy()
+  expect(dispatch).not.toHaveBeenCalled()
+})
+
+test('unrelated host styling is ignored but a board override preserves the remaining design tokens', () => {
+  const custom = { bg: '#abcdef' }
+  expect(resolveTheme(custom).bg).toBe(boardTheme.bg)
+  const themed = resolveTheme({ ...custom, pine: boardTheme.pine })
+  expect(themed.bg).toBe('#abcdef')
+  expect(themed.fonts.sans).toBe(boardTheme.fonts.sans)
+  expect(resolveTheme().bg).toBe(boardTheme.bg)
 })
 
 test('saving task edit without changes closes the form without calling updateTask (no HTTP 422)', async () => {

@@ -97,7 +97,22 @@ test('upgrading a v1 preview retains saved tasks and allows writes with receipts
   await expect(board.updateTask(command)).resolves.toEqual({ revision: 5 })
 })
 
-test('request ID idempotency compares edit fields, externalRef and rejectionReason', async () => {
+test('a retry with a different rejection reason is a conflict and preserves the original decision', async () => {
+  const board = demoBoard('Анна')
+  const reject: TaskCommand = {
+    ...accept, requestId: 'reject-t1',
+    patch: { assignmentState: 'rejected', rejectionReason: 'Передать юристу' },
+  }
+  await board.updateTask(reject)
+  await expect(board.updateTask({
+    ...reject, patch: { ...reject.patch, rejectionReason: 'Отменено' },
+  })).rejects.toThrow('Идентификатор запроса уже использован для другой команды')
+  await expect(board.getTask('t1')).resolves.toMatchObject({
+    revision: 2, assignmentState: 'rejected', rejectionReason: 'Передать юристу',
+  })
+})
+
+test('request ID idempotency compares edit fields and the contents of externalRef', async () => {
   const board = demoBoard('Анна')
   await board.updateTask(accept)
   const editCmd: TaskCommand = {
@@ -125,6 +140,10 @@ test('request ID idempotency compares edit fields, externalRef and rejectionReas
   })).rejects.toThrow('Идентификатор запроса уже использован для другой команды')
   await expect(board.updateTask({
     ...editCmd,
-    patch: { ...editCmd.patch, externalRef: { key: 'REP-2', url: 'https://linear.app/rep/issue/REP-2' } },
+    patch: { ...editCmd.patch, externalRef: { ...editCmd.patch.externalRef, key: 'REP-2' } },
+  })).rejects.toThrow('Идентификатор запроса уже использован для другой команды')
+  await expect(board.updateTask({
+    ...editCmd,
+    patch: { ...editCmd.patch, externalRef: { ...editCmd.patch.externalRef, url: 'https://linear.app/rep/issue/REP-2' } },
   })).rejects.toThrow('Идентификатор запроса уже использован для другой команды')
 })
