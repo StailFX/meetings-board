@@ -41,18 +41,16 @@ export function useBoardData({
   const busyTaskId = useBoardSelector(selectBusyTaskId)
   const storeTrackerCopyEnabled = useBoardSelector(selectTrackerCopyEnabled)
   const taskId = detailId(context.route)
-  const teamId = context.auth?.team?.id
   const { signal } = context
-  const [prevScope, setPrevScope] = useState(() => `${teamId ?? ''}|${taskId ?? ''}`)
+  const [prevTaskId, setPrevTaskId] = useState(taskId)
   const [tasks, setTasks] = useState<readonly Task[] | undefined>(context.initialTasks)
   const [readError, setReadError] = useState<BoardReadError | null>(null)
   const syncRef = useRef<BoardSyncState>({
-    request: 0, active: false, saving: false, writing: false, ownWrite: null,
+    request: 0, active: false, saving: false, writing: false, ownWrite: null, refreshPending: false,
   })
 
-  const scopeKey = `${teamId ?? ''}|${taskId ?? ''}`
-  if (prevScope !== scopeKey) {
-    setPrevScope(scopeKey)
+  if (prevTaskId !== taskId) {
+    setPrevTaskId(taskId)
     setTasks(undefined)
     setReadError(null)
   }
@@ -77,10 +75,10 @@ export function useBoardData({
     }
   }, [services, signal, taskId])
 
-  useBoardSync({ services, signal, rootRef, reload, syncRef, teamId })
+  useBoardSync({ services, signal, rootRef, reload, syncRef })
 
   const working = Boolean(busyTaskId)
-  const mutations = useBoardMutations({ context, services, tasks, working, reload, syncRef })
+  const mutations = useBoardMutations({ context, services, tasks, working, syncRef })
 
   return {
     taskId, tasks, readError, feedback, working, reload,

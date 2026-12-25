@@ -961,7 +961,7 @@ test('switching team via rerender with a stable services reference clears Team A
   }
 
   const view = render(createElement(Screen, {
-    context: { basePath: '/', auth: { role: 'owner', user: { id: 'o1', name: 'Ольга' }, team: { id: 'team-a' } }, services: sharedServices },
+    context: { basePath: '/', initialTasks: [teamATask], auth: { role: 'owner', user: { id: 'o1', name: 'Ольга' }, team: { id: 'team-a' } }, services: sharedServices },
   }))
   expect(await screen.findByRole('heading', { name: 'Секрет команды A' })).toBeTruthy()
 
@@ -969,7 +969,7 @@ test('switching team via rerender with a stable services reference clears Team A
   expect(calls).toBe(2)
 
   view.rerender(createElement(Screen, {
-    context: { basePath: '/', auth: { role: 'owner', user: { id: 'o1', name: 'Ольга' }, team: { id: 'team-b' } }, services: sharedServices },
+    context: { basePath: '/', initialTasks: [teamATask], auth: { role: 'owner', user: { id: 'o1', name: 'Ольга' }, team: { id: 'team-b' } }, services: sharedServices },
   }))
   // Zero-frame tenant isolation: Team A tasks vanish immediately and a fresh Team B read starts even with the same services object.
   expect(screen.queryByRole('heading', { name: 'Секрет команды A' })).toBeNull()
