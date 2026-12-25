@@ -38,6 +38,7 @@ export type Task = {
   status: TaskStatus
   assignmentState?: AssignmentState
   revision: number
+  sourceRevisionId?: string | null
   source?: TaskSource | null
 }
 

@@ -152,13 +152,16 @@ test('accepts optional sourceRevisionId in task payloads and rejects non-string 
   const board = createStandBoard(() => 'Анна')
   const withRevision = { ...tasks[0], source: { ...tasks[0].source, sourceRevisionId: 'r2' } }
   const withNullRevision = { ...tasks[1], source: { ...tasks[1].source, sourceRevisionId: null } }
+  const published = { ...tasks[2], sourceRevisionId: 'm3-r1' }
   respond({ sessionToken: 'ok' })
-  respond({ tasks: [withRevision, withNullRevision] })
+  respond({ tasks: [withRevision, withNullRevision, published] })
 
-  expect(await board.listTasks({})).toEqual([withRevision, withNullRevision])
+  expect(await board.listTasks({})).toEqual([withRevision, withNullRevision, published])
 
   respond({ tasks: [{ ...tasks[0], source: { ...tasks[0].source, sourceRevisionId: 123 } }] })
   await expect(board.listTasks({})).rejects.toThrow('Не удалось прочитать поручение.')
+  respond({ ...published, sourceRevisionId: 123 })
+  await expect(board.getTask(published.id)).rejects.toThrow('Не удалось прочитать поручение.')
 })
 
 test('uses a validated custom apiBaseUrl override and ignores untrusted origins', async () => {

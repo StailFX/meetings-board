@@ -1,6 +1,7 @@
 import { Button, Select } from '@replica/ui'
 import type { BoardContext } from '../model/boardTypes'
 import { statusFeedback, statusLabels, type TaskCardState } from '../model/permissions'
+import { taskSource } from '../model/sections'
 import type { Task, TaskPatch } from '../model/types'
 import { CardActions, PendingNote } from '../styles/cardActions.styles'
 import { BoardIcon } from './BoardIcon'
@@ -27,6 +28,7 @@ export function TaskCardActions({
   onApplyUpdate, onOpenReject, onOpenEdit, onOpenArchive, onCopyForTracker,
 }: TaskCardActionsProps) {
   const { manager, canRespond, targets, pending, rejected, archived } = cardState
+  const source = taskSource(task)
 
   return (
     <CardActions className="rb-actions">
@@ -83,7 +85,7 @@ export function TaskCardActions({
           onApplyUpdate={onApplyUpdate} onOpenEdit={onOpenEdit} onOpenArchive={onOpenArchive}
         />
       )}
-      {task.source && <SourceLink source={task.source} navigation={context} />}
+      {source && <SourceLink source={source} navigation={context} />}
       {detail && trackerCopyEnabled && (
         <Button
           className="rb-button rb-secondary" variant="secondary" type="button"
