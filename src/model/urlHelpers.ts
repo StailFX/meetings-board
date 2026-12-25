@@ -2,7 +2,7 @@ import { isBrojsHost } from '../brojsRuntime'
 
 export function standaloneHref(path: string, host: string) {
   if (path.startsWith('/sources/')) {
-    return host.toLowerCase() === 'ift-1.brojs.ru' ? '/meetings-intake#' + path : path
+    return isBrojsHost(host) ? '/meetings-intake#' + path : path
   }
   return '/meetings-board#' + path
 }
@@ -16,7 +16,7 @@ export function hrefFor(path: string) {
 }
 
 export function standaloneHomeHref(host: string) {
-  return host.toLowerCase() === 'ift-1.brojs.ru' ? '/meetings-intake' : '/'
+  return isBrojsHost(host) ? '/meetings-intake' : '/'
 }
 
 export function loginHref(host = typeof window !== 'undefined' ? window.location.hostname : '') {
@@ -28,8 +28,6 @@ export function detailId(route: string | undefined) {
   if (!match) return undefined
   try { return decodeURIComponent(match[1]) } catch { return match[1] }
 }
-
-export const taskIdFromRoute = detailId
 
 export function isSafeExternalUrl(value: string): boolean {
   const trimmed = value.trim()

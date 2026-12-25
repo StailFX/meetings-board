@@ -1,20 +1,21 @@
+import { SYNC_CHANNEL_NAME, createSyncScope, isMatchingSyncScope } from '@replica/ui/runtime'
 import { resolveSafeApiBaseUrl } from '../brojsRuntime'
 import { samePersonName } from '../model/sections'
 import type { BoardServices, TaskChange } from '../model/types'
 import { createTaskRequester, requireTask } from './boardRequests'
 import { ApiError, apiBase, isRecord } from './session'
 
-const channelName = 'replica-sync-v1'
-
-function broadcastTaskChange(id: string, revision: number) {
+function broadcastTaskChange(id: string, revision: number, scope: string) {
   if (typeof BroadcastChannel === 'undefined') return
-  const sender = new BroadcastChannel(channelName)
-  try { sender.postMessage({ entity: 'task', id, revision }) }
+  const sender = new BroadcastChannel(SYNC_CHANNEL_NAME)
+  try { sender.postMessage({ entity: 'task', id, revision, scope }) }
+  catch { /* ignore BroadcastChannel errors after a succeeded mutation */ }
   finally { sender.close() }
 }
 
 export function createStandBoard(getActor: () => string, apiBaseUrl?: string): BoardServices<TaskChange | undefined> {
   const base = apiBaseUrl ? resolveSafeApiBaseUrl(apiBaseUrl) : apiBase(window.location.hostname)
+  const syncScope = createSyncScope('stand', base)
   const taskRequest = createTaskRequester(base)
 
   return {
@@ -34,24 +35,23 @@ export function createStandBoard(getActor: () => string, apiBaseUrl?: string): B
     },
     async createTask(command) {
       const created = requireTask(await taskRequest('/tasks', { ...command, actor: getActor() }))
-      broadcastTaskChange(created.id, created.revision)
+      broadcastTaskChange(created.id, created.revision, syncScope)
       return created
     },
     async updateTask({ taskId, expectedRevision, requestId, patch }) {
       const updated = requireTask(await taskRequest('/tasks/' + encodeURIComponent(taskId), {
         expectedRevision, requestId, actor: getActor(), patch,
       }))
-      broadcastTaskChange(updated.id, updated.revision)
+      broadcastTaskChange(updated.id, updated.revision, syncScope)
       return updated
     },
     subscribe(entity, onChange) {
       if (typeof BroadcastChannel === 'undefined') return () => {}
-      const receiver = new BroadcastChannel(channelName)
-      receiver.onmessage = ({ data }: MessageEvent<{ entity?: string } & Partial<TaskChange>>) => {
-        if (data?.entity === entity) {
-          const { id, revision } = data
-          onChange(typeof id === 'string' && typeof revision === 'number' ? { id, revision } : undefined)
-        }
+      const receiver = new BroadcastChannel(SYNC_CHANNEL_NAME)
+      receiver.onmessage = ({ data }: MessageEvent<{ entity?: string; scope?: unknown } & Partial<TaskChange>>) => {
+        if (data?.entity !== entity || !isMatchingSyncScope(data.scope, syncScope)) return
+        const { id, revision } = data
+        onChange(typeof id === 'string' && typeof revision === 'number' ? { id, revision } : undefined)
       }
       return () => receiver.close()
     },

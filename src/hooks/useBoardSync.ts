@@ -15,12 +15,14 @@ export function useBoardSync({
   rootRef,
   reload,
   syncRef,
+  teamId,
 }: {
   services: BoardServices<TaskChange | undefined>
   signal?: AbortSignal
   rootRef?: RefObject<HTMLElement>
   reload: () => Promise<void>
   syncRef: MutableRefObject<BoardSyncState>
+  teamId?: string
 }) {
   useEffect(() => {
     if (signal?.aborted) return
@@ -66,5 +68,5 @@ export function useBoardSync({
 
     signal?.addEventListener('abort', disconnect, { once: true })
     return () => { signal?.removeEventListener('abort', disconnect); disconnect() }
-  }, [reload, rootRef, services, signal, syncRef])
+  }, [reload, rootRef, services, signal, syncRef, teamId])
 }

@@ -1,6 +1,7 @@
+import { SESSION_TOKEN_KEY, TRUSTED_API_ORIGIN } from '@replica/ui/runtime'
 import { isBrojsHost, resolveSafeApiBaseUrl } from '../brojsRuntime'
 
-export const tokenKey = 'replica.session.token.v1'
+export const tokenKey = SESSION_TOKEN_KEY
 
 export type Assignee = { id: string; name: string }
 
@@ -15,7 +16,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function apiBase(host: string) {
-  return isBrojsHost(host) ? 'https://replica.readmepls.ru/api' : '/api'
+  return isBrojsHost(host) ? `${TRUSTED_API_ORIGIN}/api` : '/api'
 }
 
 export function readSessionValue(key: string) {

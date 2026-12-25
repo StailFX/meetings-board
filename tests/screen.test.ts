@@ -5,7 +5,6 @@ import { Provider } from 'react-redux'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import Screen, { type BoardContext } from '../src/Screen'
 import type { Task, TaskCommand, TaskChange, TaskCreateCommand } from '../src/board'
-import { resolveTheme, boardTheme } from '../src/theme'
 import { tasks as samples } from './tasks'
 
 const pending: Task = { ...samples[0], assignmentState: 'pending', meetingTitle: 'Смета' }
@@ -842,7 +841,7 @@ test('create modal retries loading team assignees after transient failure and in
   expect(await screen.findByRole('combobox', { name: 'Исполнитель' })).toBeTruthy()
 })
 
-test('BoardStoreProvider isolates from an unrelated ancestor Redux store and resolveTheme falls back cleanly', async () => {
+test('BoardStoreProvider isolates from an unrelated ancestor Redux store', async () => {
   const hostStore = configureStore({
     reducer: {
       shell: (state = { ready: true }) => state,
@@ -860,9 +859,6 @@ test('BoardStoreProvider isolates from an unrelated ancestor Redux store and res
     ),
   )
   expect(await screen.findByRole('heading', { name: pending.title })).toBeTruthy()
-  expect(resolveTheme(undefined)).toEqual(boardTheme)
-  expect(resolveTheme({})).toEqual(boardTheme)
-  expect(resolveTheme({ pine: boardTheme.pine })).toMatchObject({ pine: boardTheme.pine, bg: boardTheme.bg, fonts: boardTheme.fonts })
 })
 
 test('saving task edit without changes closes the form without calling updateTask (no HTTP 422)', async () => {
@@ -873,4 +869,66 @@ test('saving task edit without changes closes the form without calling updateTas
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }))
   await waitFor(() => expect(screen.queryByLabelText(/Формулировка/)).toBeNull())
   expect(updateTask).not.toHaveBeenCalled()
+})
+
+test('createTask failure keeps the create modal open with entered title and displays the error', async () => {
+  const createTask = jest.fn().mockRejectedValue(new Error('Некорректный срок'))
+  const services: Services = {
+    listTasks: async () => [inProgress],
+    getTask: async () => inProgress,
+    updateTask: jest.fn(),
+    createTask,
+  }
+  render(createElement(Screen, { context: { basePath: '/', auth: { role: 'owner', user: { id: 'o1', name: 'Ольга' } }, services } }))
+  expect(await screen.findByRole('heading', { name: inProgress.title })).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: '+ Поручение' }))
+  const titleInput = screen.getByLabelText(/Формулировка/) as HTMLInputElement
+  fireEvent.change(titleInput, { target: { value: 'Проверить контракт API' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Создать поручение' }))
+
+  expect((await screen.findByRole('alert')).textContent).toContain('Некорректный срок')
+  expect((screen.getByLabelText(/Формулировка/) as HTMLInputElement).value).toBe('Проверить контракт API')
+  expect(createTask).toHaveBeenCalledTimes(1)
+})
+
+test('switching team via rerender with a stable services reference clears Team A tasks immediately, reloads Team B, and discards stale Team A reads', async () => {
+  const teamATask = { ...inProgress, id: 't-a', title: 'Секрет команды A' }
+  const teamBTask = { ...inProgress, id: 't-b', title: 'Задача команды B' }
+  let resolveLateA!: (list: readonly typeof teamATask[]) => void
+  let resolveTeamB!: (list: readonly typeof teamBTask[]) => void
+  let calls = 0
+  const sharedServices: Services = {
+    listTasks: jest.fn(() => {
+      calls += 1
+      if (calls === 1) return Promise.resolve([teamATask])
+      if (calls === 2) return new Promise(r => { resolveLateA = r })
+      return new Promise(r => { resolveTeamB = r })
+    }),
+    getTask: jest.fn(),
+    updateTask: jest.fn(),
+  }
+
+  const view = render(createElement(Screen, {
+    context: { basePath: '/', auth: { role: 'owner', user: { id: 'o1', name: 'Ольга' }, team: { id: 'team-a' } }, services: sharedServices },
+  }))
+  expect(await screen.findByRole('heading', { name: 'Секрет команды A' })).toBeTruthy()
+
+  fireEvent(window, new Event('focus'))
+  expect(calls).toBe(2)
+
+  view.rerender(createElement(Screen, {
+    context: { basePath: '/', auth: { role: 'owner', user: { id: 'o1', name: 'Ольга' }, team: { id: 'team-b' } }, services: sharedServices },
+  }))
+  // Zero-frame tenant isolation: Team A tasks vanish immediately and a fresh Team B read starts even with the same services object.
+  expect(screen.queryByRole('heading', { name: 'Секрет команды A' })).toBeNull()
+  expect(calls).toBe(3)
+
+  act(() => { resolveTeamB([teamBTask]) })
+  expect(await screen.findByRole('heading', { name: 'Задача команды B' })).toBeTruthy()
+  expect(screen.queryByRole('heading', { name: 'Секрет команды A' })).toBeNull()
+
+  act(() => { resolveLateA([{ ...teamATask, title: 'Поздний секрет команды A' }]) })
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Задача команды B' })).toBeTruthy())
+  expect(screen.queryByRole('heading', { name: 'Поздний секрет команды A' })).toBeNull()
 })

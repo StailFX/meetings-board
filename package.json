@@ -1,6 +1,6 @@
 {
   "name": "meetings-board",
-  "version": "1.5.4",
+  "version": "1.5.5",
   "private": true,
   "type": "module",
   "engines": {
@@ -22,7 +22,7 @@
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
     "@reduxjs/toolkit": "^2.16.0",
-    "@replica/ui": "file:vendor/replica-ui-0.1.5.tgz",
+    "@replica/ui": "file:vendor/replica-ui-0.1.6.tgz",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "react-redux": "^9.3.1"
@@ -37,7 +37,6 @@
     "fake-indexeddb": "6.2.4",
     "jest": "29.7.0",
     "jest-environment-jsdom": "29.7.0",
-    "systemjs": "6.15.1",
     "typescript": "5.9.3",
     "vite": "7.3.8"
   }

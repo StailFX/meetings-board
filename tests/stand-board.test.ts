@@ -67,24 +67,35 @@ test.each([400, 500])('surfaces API errors (%s)', async status => {
   await expect(createStandBoard(() => 'Анна').listTasks({})).rejects.toThrow('Ошибка сервера')
 })
 
-test('notifies subscribers after a save and reloads for entity-only shell notifications', async () => {
+test('scopes BroadcastChannel sync notifications and ignores unscoped or foreign-scope messages', async () => {
   const board = createStandBoard(() => 'Анна')
-  const shell = new BroadcastChannel('replica-sync-v1')
-  let resolveChange: (change: TaskChange | undefined) => void
+  const peer = new BroadcastChannel('replica-sync-v1')
+  const received: Array<TaskChange | undefined> = []
+  let resolveNext!: (change: TaskChange | undefined) => void
   if (!board.subscribe) throw new Error('Missing task subscription')
-  const unsubscribe = board.subscribe('task', change => resolveChange(change))
+  const unsubscribe = board.subscribe('task', change => {
+    received.push(change)
+    resolveNext?.(change)
+  })
   try {
-    let incoming = new Promise<TaskChange | undefined>(resolve => { resolveChange = resolve })
-    shell.postMessage({ entity: 'task' })
+    // Unscoped and foreign-scope (sandbox / another team / another API base) messages must be ignored.
+    peer.postMessage({ entity: 'task' })
+    peer.postMessage({ entity: 'task', scope: 'sandbox:/api:legacy' })
+    peer.postMessage({ entity: 'task', scope: 'live:https://replica.readmepls.ru/api:team-other' })
+
+    let incoming = new Promise<TaskChange | undefined>(resolve => { resolveNext = resolve })
+    peer.postMessage({ entity: 'task', scope: 'stand:https://replica.readmepls.ru/api:anon' })
     expect(await incoming).toBeUndefined()
-    incoming = new Promise<TaskChange | undefined>(resolve => { resolveChange = resolve })
+    expect(received).toEqual([undefined])
+
+    incoming = new Promise<TaskChange | undefined>(resolve => { resolveNext = resolve })
     respond({ sessionToken: 'test' })
     respond({ ...tasks[0], revision: 2 })
     await board.updateTask({ taskId: tasks[0].id, expectedRevision: 1, requestId: 'save', patch: { status: 'done' } })
     expect(await incoming).toEqual({ id: tasks[0].id, revision: 2 })
   } finally {
     unsubscribe()
-    shell.close()
+    peer.close()
   }
 })
 

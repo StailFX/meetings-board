@@ -1,6 +1,7 @@
 import {
   BROJS_HOSTS,
   BROJS_VIRTUAL_MODULE_URL,
+  TRUSTED_API_ORIGIN,
   isBrojsHost,
   loadBrojsVirtualModule,
   resolveBooleanFeature as resolveSharedBooleanFeature,
@@ -10,8 +11,6 @@ import {
   type BrojsVirtualModule,
   type HostLocationLike,
 } from '@replica/ui/runtime'
-
-const TRUSTED_API_ORIGIN = 'https://replica.readmepls.ru'
 
 export { BROJS_HOSTS, isBrojsHost, unwrapVirtualModule }
 export type { BrojsVirtualModule }
@@ -35,8 +34,7 @@ export function resolveSafeApiBaseUrl(configured: unknown, currentLocation?: Loc
 }
 
 export function resolveSafeHomeHref(configured: unknown, currentLocation?: LocationLike): string {
-  const host = ((currentLocation ?? defaultLocation())?.hostname ?? '').toLowerCase()
-  const fallback = host === 'ift-1.brojs.ru' ? '/meetings-intake' : '/'
+  const fallback = isBrojsHost(currentLocation ?? defaultLocation()) ? '/meetings-intake' : '/'
   const safe = resolveSafeNavigationHref(configured, fallback, { allowHttps: false, allowRelative: true, allowHash: false })
   return safe.replace(/\/+$/, '') || '/'
 }
