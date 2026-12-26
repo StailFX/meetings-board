@@ -6,7 +6,7 @@ export function isTask(value: unknown): value is Task {
   if (!isRecord(value)) return false
   return typeof value.id === 'string' && typeof value.title === 'string' && typeof value.meetingId === 'string'
     && Number.isInteger(value.revision) && columns.some(column => column.status === value.status)
-    && [value.meetingTitle, value.assignee, value.assigneeUserId, value.proposedBy, value.dueDate, value.quote]
+    && [value.meetingTitle, value.assignee, value.assigneeUserId, value.proposedBy, value.dueDate, value.quote, value.sourceRevisionId]
       .every(field => field == null || typeof field === 'string')
     && (value.assignmentState === undefined || ['pending', 'accepted', 'rejected'].some(s => s === value.assignmentState))
     && (value.source == null || (isRecord(value.source) && typeof value.source.meetingId === 'string'
@@ -73,7 +73,7 @@ export function createTaskRequester(base: string) {
     try {
       return await request(path, body, signal)
     } catch (error) {
-      if (body || !(error instanceof ApiError) || error.status !== 401) throw error
+      if (!(error instanceof ApiError) || error.status !== 401) throw error
       if (session === activeSession) {
         session = undefined
         token = null

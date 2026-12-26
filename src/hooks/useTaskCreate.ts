@@ -5,12 +5,10 @@ import type { BoardSyncState } from './useBoardSync'
 
 export function useTaskCreate({
   services,
-  reload,
   syncRef,
   teamId,
 }: {
   services: BoardServices<TaskChange | undefined>
-  reload: () => Promise<void>
   syncRef: MutableRefObject<BoardSyncState>
   teamId?: string
 }) {
@@ -56,7 +54,9 @@ export function useTaskCreate({
     } finally {
       if (state.scopeEpoch === epoch) {
         state.writing = false
-        if (createdOk && state.active) await reload()
+        const shouldRefresh = createdOk || state.refreshPending
+        state.refreshPending = false
+        if (shouldRefresh) await state.refreshActiveView?.()
         if (state.scopeEpoch === epoch) state.saving = false
       }
       if (createSeqRef.current === seq) {

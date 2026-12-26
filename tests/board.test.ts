@@ -71,14 +71,14 @@ test('sourcePath appends encoded revision only when sourceRevisionId is non-empt
   expect(sourcePath({ meetingId: 'm1', segmentId: 's1', sourceRevisionId: null })).toBe('/sources/m1/segments/s1')
   expect(sourcePath({ meetingId: 'm1', segmentId: 's1', sourceRevisionId: '   ' })).toBe('/sources/m1/segments/s1')
   expect(sourcePath({ meetingId: 'm1', segmentId: 's1', sourceRevisionId: 'rev/2 1' }))
-    .toBe('/sources/m1/segments/s1?revision=rev%2F2%201')
+    .toBe('/sources/m1/segments/s1?revisionId=rev%2F2%201')
 })
 
 test('trackerText includes sourceRevisionId in the canonical source route', () => {
   expect(trackerText({
     ...tasks[0],
     source: { meetingId: 'm1', segmentId: 't1-s', sourceRevisionId: 'r2' },
-  })).toContain('Источник: /sources/m1/segments/t1-s?revision=r2')
+  })).toContain('Источник: /sources/m1/segments/t1-s?revisionId=r2')
 })
 
 test('isIsoDate accepts valid calendar dates and rejects empty or malformed values', () => {

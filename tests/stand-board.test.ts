@@ -117,6 +117,26 @@ test('refreshes the session once and retries when a task request returns 401', a
   expect(new Headers(fetch.mock.calls[3][1].headers).get('X-Replica-Session')).toBe('fresh')
 })
 
+test('a write retried after 401 keeps its command ID, revision and body and uses the new token', async () => {
+  const board = createStandBoard(() => 'Анна')
+  respond({ sessionToken: 'stale' })
+  respond({ detail: 'expired' }, 401)
+  respond({ sessionToken: 'fresh' })
+  respond({ ...tasks[0], status: 'done', revision: 2 })
+  await board.updateTask({
+    taskId: 't1', requestId: 'finish-once', expectedRevision: 1, patch: { status: 'done' },
+  })
+  const writes = fetch.mock.calls.filter(([url]) => url.endsWith('/tasks/t1'))
+  expect(writes.map(([, init]) => new Headers(init.headers).get('X-Replica-Session')))
+    .toEqual(['stale', 'fresh'])
+  for (const [, init] of writes) {
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(String(init.body))).toEqual({
+      actor: 'Анна', expectedRevision: 1, requestId: 'finish-once', patch: { status: 'done' },
+    })
+  }
+})
+
 test('surfaces 401 if the retried request after session refresh still fails', async () => {
   const board = createStandBoard(() => 'Анна')
   respond({ sessionToken: 'stale' })
@@ -132,13 +152,16 @@ test('accepts optional sourceRevisionId in task payloads and rejects non-string 
   const board = createStandBoard(() => 'Анна')
   const withRevision = { ...tasks[0], source: { ...tasks[0].source, sourceRevisionId: 'r2' } }
   const withNullRevision = { ...tasks[1], source: { ...tasks[1].source, sourceRevisionId: null } }
+  const published = { ...tasks[2], sourceRevisionId: 'm3-r1' }
   respond({ sessionToken: 'ok' })
-  respond({ tasks: [withRevision, withNullRevision] })
+  respond({ tasks: [withRevision, withNullRevision, published] })
 
-  expect(await board.listTasks({})).toEqual([withRevision, withNullRevision])
+  expect(await board.listTasks({})).toEqual([withRevision, withNullRevision, published])
 
   respond({ tasks: [{ ...tasks[0], source: { ...tasks[0].source, sourceRevisionId: 123 } }] })
   await expect(board.listTasks({})).rejects.toThrow('Не удалось прочитать поручение.')
+  respond({ ...published, sourceRevisionId: 123 })
+  await expect(board.getTask(published.id)).rejects.toThrow('Не удалось прочитать поручение.')
 })
 
 test('uses a validated custom apiBaseUrl override and ignores untrusted origins', async () => {
@@ -197,9 +220,14 @@ test('team choices use the shell session directly and only include writable memb
   expect(new Headers(options.headers).get('X-Replica-Session')).toBe('previous')
 })
 
-test.each([400, 500, 200])('rejects invalid team responses (%i)', async status => {
-  respond({ members: [{ id: 1, name: 'Анна', role: 'lead' }] }, status)
-  await expect(loadAssignees()).rejects.toThrow()
+test.each([400, 500])('a failed directory request (%i) cannot offer an otherwise valid assignee', async status => {
+  respond({ members: [{ id: 'a', name: 'Анна', role: 'lead' }] }, status)
+  await expect(loadAssignees()).rejects.toThrow('Не удалось загрузить участников')
+})
+
+test('a successful directory response with malformed IDs cannot be used for assignment', async () => {
+  respond({ members: [{ id: 1, name: 'Анна', role: 'lead' }] })
+  await expect(loadAssignees()).rejects.toThrow('Не удалось загрузить участников')
 })
 
 test('does not trust malformed task bindings', async () => {
@@ -239,15 +267,16 @@ test('loadAssignees invokes onUnauthorized and throws 401 when team members retu
   expect(onUnauthorized).toHaveBeenCalledTimes(1)
 })
 
-test('does not replay POST mutations into a fresh anonymous session on 401', async () => {
+test('does not replay POST mutations in team mode when session refresh reports unauthenticated', async () => {
   const board = createStandBoard(() => 'Анна')
   respond({ sessionToken: 'team-tok' })
   respond({ detail: 'expired' }, 401)
+  respond({ ok: true, mode: 'team', authenticated: false })
 
   await expect(board.updateTask({
     taskId: tasks[0].id, expectedRevision: 1, requestId: 'r-no-replay', patch: { status: 'done' },
   })).rejects.toMatchObject({ status: 401 })
-  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(fetch.mock.calls.filter(([url]) => url.includes('/tasks/'))).toHaveLength(1)
 })
 
 test('tolerates BroadcastChannel SecurityError in restricted iframe environments', async () => {

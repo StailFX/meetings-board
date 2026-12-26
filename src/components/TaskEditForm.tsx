@@ -17,12 +17,15 @@ export function TaskEditForm({
   onCancel: () => void
 }) {
   const {
-    title, setTitle, dueDate, setDueDate, notes, setNotes,
+    stale, title, setTitle, dueDate, setDueDate, notes, setNotes,
     extKey, setExtKey, extUrl, changeExtUrl, extUrlError, handleSubmit,
   } = useTaskEditForm({ task, locked, onSave, onCancel })
 
   return (
     <EditFormGrid aria-label="Редактирование поручения" onSubmit={e => void handleSubmit(e)}>
+      {stale && (
+        <p role="alert">Поручение изменилось. Скопируйте нужные правки и нажмите «Отмена», чтобы увидеть новую версию.</p>
+      )}
       <TextField
         label="Формулировка"
         required
@@ -67,7 +70,7 @@ export function TaskEditForm({
         />
       </FormRow>
       <FormRow>
-        <Button type="submit" variant="primary" size="sm" disabled={locked || !title.trim()}>
+        <Button type="submit" variant="primary" size="sm" disabled={locked || stale || !title.trim()}>
           Сохранить изменения
         </Button>
         <Button type="button" variant="secondary" size="sm" disabled={locked} onClick={onCancel}>

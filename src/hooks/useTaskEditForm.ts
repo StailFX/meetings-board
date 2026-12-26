@@ -15,6 +15,7 @@ export function useTaskEditForm({
   onCancel: () => void
 }) {
   const [baseTask] = useState(task)
+  const stale = baseTask.revision !== task.revision
   const [title, setTitle] = useState(baseTask.title)
   const [dueDate, setDueDate] = useState<string | null>(baseTask.dueDate ?? null)
   const [notes, setNotes] = useState(baseTask.notes ?? '')
@@ -24,7 +25,7 @@ export function useTaskEditForm({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    if (locked) return
+    if (locked || stale) return
     const trimmedTitle = title.trim()
     if (!trimmedTitle) return
     const trimmedKey = extKey.trim()
@@ -55,7 +56,7 @@ export function useTaskEditForm({
   }
 
   return {
-    title, setTitle, dueDate, setDueDate, notes, setNotes,
+    stale, title, setTitle, dueDate, setDueDate, notes, setNotes,
     extKey, setExtKey, extUrl, changeExtUrl, extUrlError, handleSubmit,
   }
 }

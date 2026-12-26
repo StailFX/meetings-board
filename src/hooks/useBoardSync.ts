@@ -8,6 +8,8 @@ export type BoardSyncState = {
   saving: boolean
   writing: boolean
   ownWrite: TaskChange | null
+  refreshActiveView?: () => Promise<void>
+  refreshPending: boolean
 }
 
 export function useBoardSync({
@@ -17,7 +19,7 @@ export function useBoardSync({
   reload,
   syncRef,
   teamId,
-  onDisconnect,
+  onReset,
 }: {
   services: BoardServices<TaskChange | undefined>
   signal?: AbortSignal
@@ -25,14 +27,27 @@ export function useBoardSync({
   reload: () => Promise<void>
   syncRef: MutableRefObject<BoardSyncState>
   teamId?: string
-  onDisconnect?: () => void
+  onReset?: () => void
 }) {
-  const onDisconnectRef = useRef(onDisconnect)
-  onDisconnectRef.current = onDisconnect
+  const onResetRef = useRef(onReset)
+  onResetRef.current = onReset
+
+  useEffect(() => {
+    const state = syncRef.current
+    return () => {
+      state.scopeEpoch++
+      state.saving = false
+      state.writing = false
+      state.refreshPending = false
+      onResetRef.current?.()
+    }
+  }, [services, signal, syncRef, teamId])
+
   useEffect(() => {
     if (signal?.aborted) return
     const state = syncRef.current
     state.active = true
+    state.refreshActiveView = reload
     let foregroundRead: { seq: number; promise: Promise<void> } | undefined
 
     const startForeground = () => {
@@ -44,7 +59,10 @@ export function useBoardSync({
 
     startForeground()
     const unsubscribe = services.subscribe?.('task', change => {
-      if (state.writing) return
+      if (state.writing) {
+        state.refreshPending = true
+        return
+      }
       if (change && state.ownWrite && change.id === state.ownWrite.id && change.revision === state.ownWrite.revision) {
         state.ownWrite = null
         return
@@ -64,12 +82,9 @@ export function useBoardSync({
     function disconnect() {
       if (!state.active) return
       state.active = false
+      state.refreshActiveView = undefined
       state.request++
-      state.scopeEpoch++
-      state.saving = false
-      state.writing = false
       state.ownWrite = null
-      onDisconnectRef.current?.()
       unsubscribe?.()
       window.removeEventListener('focus', refreshVisible)
       document.removeEventListener('visibilitychange', refreshVisible)
@@ -77,5 +92,5 @@ export function useBoardSync({
 
     signal?.addEventListener('abort', disconnect, { once: true })
     return () => { signal?.removeEventListener('abort', disconnect); disconnect() }
-  }, [reload, rootRef, services, signal, syncRef, teamId])
+  }, [reload, rootRef, services, signal, syncRef])
 }

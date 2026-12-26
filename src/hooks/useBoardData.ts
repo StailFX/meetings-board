@@ -45,26 +45,18 @@ export function useBoardData({
   const taskId = detailId(context.route)
   const teamId = context.auth?.team?.id
   const { signal } = context
-  const [prevScope, setPrevScope] = useState(() => `${teamId ?? ''}|${taskId ?? ''}`)
+  const [prevTaskId, setPrevTaskId] = useState(taskId)
   const [tasks, setTasks] = useState<readonly Task[] | undefined>(context.initialTasks)
   const [readError, setReadError] = useState<BoardReadError | null>(null)
   const syncRef = useRef<BoardSyncState>({
-    request: 0, scopeEpoch: 0, active: false, saving: false, writing: false, ownWrite: null,
+    request: 0, scopeEpoch: 0, active: false, saving: false, writing: false, ownWrite: null, refreshPending: false,
   })
-  const prevTeamRef = useRef(teamId)
 
-  const scopeKey = `${teamId ?? ''}|${taskId ?? ''}`
-  if (prevScope !== scopeKey) {
-    setPrevScope(scopeKey)
+  if (prevTaskId !== taskId) {
+    setPrevTaskId(taskId)
     setTasks(undefined)
     setReadError(null)
   }
-
-  useEffect(() => {
-    if (prevTeamRef.current === teamId) return
-    prevTeamRef.current = teamId
-    dispatch(clearStatusMessage()); dispatch(setBusyTaskId(null))
-  }, [dispatch, teamId])
 
   useEffect(() => { dispatch(setTrackerCopyEnabled(trackerCopyEnabled)) }, [dispatch, trackerCopyEnabled])
 
@@ -84,11 +76,11 @@ export function useBoardData({
     }
   }, [services, signal, taskId])
 
-  const handleDisconnect = useCallback(() => { dispatch(setBusyTaskId(null)) }, [dispatch])
-  useBoardSync({ services, signal, rootRef, reload, syncRef, teamId, onDisconnect: handleDisconnect })
+  const handleReset = useCallback(() => { dispatch(clearStatusMessage()); dispatch(setBusyTaskId(null)) }, [dispatch])
+  useBoardSync({ services, signal, rootRef, reload, syncRef, teamId, onReset: handleReset })
 
   const working = Boolean(busyTaskId)
-  const mutations = useBoardMutations({ context, services, tasks, working, reload, syncRef })
+  const mutations = useBoardMutations({ context, services, tasks, working, syncRef })
 
   return {
     taskId, tasks, readError, feedback, working, reload,
