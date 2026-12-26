@@ -48,10 +48,17 @@ export function uniqueAssignees(tasks: readonly Task[]): string[] {
   return [...byKey.values()]
 }
 
+export function taskSource(task: Task): TaskSource | undefined {
+  const { source } = task
+  if (!source) return undefined
+  if (source.sourceRevisionId?.trim() || typeof task.sourceRevisionId !== 'string') return source
+  return { ...source, sourceRevisionId: task.sourceRevisionId }
+}
+
 export function sourcePath(source: TaskSource) {
   const base = `/sources/${encodeURIComponent(source.meetingId)}/segments/${encodeURIComponent(source.segmentId)}`
   const revision = source.sourceRevisionId?.trim()
-  return revision ? `${base}?revision=${encodeURIComponent(revision)}` : base
+  return revision ? `${base}?revisionId=${encodeURIComponent(revision)}` : base
 }
 
 export function isIsoDate(value?: string | null): value is string {
@@ -77,6 +84,7 @@ export function trackerText(task: Task) {
     `Встреча: ${task.meetingTitle ?? task.meetingId}`,
   ]
   if (task.quote) lines.push(`Цитата: «${task.quote}»`)
-  if (task.source) lines.push(`Источник: ${sourcePath(task.source)}`)
+  const source = taskSource(task)
+  if (source) lines.push(`Источник: ${sourcePath(source)}`)
   return lines.join('\n')
 }

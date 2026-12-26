@@ -5,11 +5,9 @@ import type { BoardSyncState } from './useBoardSync'
 
 export function useTaskCreate({
   services,
-  reload,
   syncRef,
 }: {
   services: BoardServices<TaskChange | undefined>
-  reload: () => Promise<void>
   syncRef: MutableRefObject<BoardSyncState>
 }) {
   const dispatch = useBoardDispatch()
@@ -42,7 +40,9 @@ export function useTaskCreate({
       }
     } finally {
       state.writing = false
-      if (createdOk) await reload()
+      const shouldRefresh = createdOk || state.refreshPending
+      state.refreshPending = false
+      if (shouldRefresh) await state.refreshActiveView?.()
       state.saving = false
       creatingRef.current = false
       setCreating(false)

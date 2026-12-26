@@ -2,6 +2,11 @@
 
 Владелец зоны — участник 3. Репозиторий соответствует приложению BroJS `meetings-board`.
 
+## Устройство проекта
+
+- [Архитектура и разбор сценариев для защиты](docs/architecture.md)
+- [Что проверяют тесты и какие ошибки они обнаруживают](docs/testing.md)
+
 ## Локальный запуск
 
 Из корня этого репозитория на Node 22.12+ выполните `npm ci` и `npm run dev`. Превью открывается на http://localhost:5175. Исходники экрана в `src/`, точка входа BroJS — `src/entry.tsx`. Для проверки запустите `npm run typecheck`, `npm test` и `npm run build:prod`. Результат — System.register в `dist/index.js`.

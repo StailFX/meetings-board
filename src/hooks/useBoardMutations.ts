@@ -11,18 +11,16 @@ export function useBoardMutations({
   services,
   tasks,
   working,
-  reload,
   syncRef,
 }: {
   context: BoardContext
   services: BoardServices<TaskChange | undefined>
   tasks: readonly Task[] | undefined
   working: boolean
-  reload: () => Promise<void>
   syncRef: MutableRefObject<BoardSyncState>
 }) {
   const dispatch = useBoardDispatch()
-  const { creating, handleCreateTask } = useTaskCreate({ services, reload, syncRef })
+  const { creating, handleCreateTask } = useTaskCreate({ services, syncRef })
 
   const update = async (task: Task, patch: TaskPatch, message: string): Promise<boolean> => {
     const state = syncRef.current
@@ -54,7 +52,8 @@ export function useBoardMutations({
       }
     } finally {
       state.writing = false
-      await reload()
+      state.refreshPending = false
+      await state.refreshActiveView?.()
       state.saving = false
       dispatch(setBusyTaskId(null))
     }
