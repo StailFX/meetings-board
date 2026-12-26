@@ -1,8 +1,9 @@
-import { useEffect, type MutableRefObject, type RefObject } from 'react'
+import { useEffect, useRef, type MutableRefObject, type RefObject } from 'react'
 import type { BoardServices, TaskChange } from '../model/types'
 
 export type BoardSyncState = {
   request: number
+  scopeEpoch: number
   active: boolean
   saving: boolean
   writing: boolean
@@ -16,6 +17,7 @@ export function useBoardSync({
   reload,
   syncRef,
   teamId,
+  onDisconnect,
 }: {
   services: BoardServices<TaskChange | undefined>
   signal?: AbortSignal
@@ -23,7 +25,10 @@ export function useBoardSync({
   reload: () => Promise<void>
   syncRef: MutableRefObject<BoardSyncState>
   teamId?: string
+  onDisconnect?: () => void
 }) {
+  const onDisconnectRef = useRef(onDisconnect)
+  onDisconnectRef.current = onDisconnect
   useEffect(() => {
     if (signal?.aborted) return
     const state = syncRef.current
@@ -60,7 +65,11 @@ export function useBoardSync({
       if (!state.active) return
       state.active = false
       state.request++
+      state.scopeEpoch++
+      state.saving = false
+      state.writing = false
       state.ownWrite = null
+      onDisconnectRef.current?.()
       unsubscribe?.()
       window.removeEventListener('focus', refreshVisible)
       document.removeEventListener('visibilitychange', refreshVisible)

@@ -3,9 +3,11 @@ import type { BoardContext, BoardReadError } from '../model/boardTypes'
 import type { BoardServices, Task, TaskChange } from '../model/types'
 import { detailId } from '../model/urlHelpers'
 import {
+  clearStatusMessage,
   selectBusyTaskId,
   selectStatusMessage,
   selectTrackerCopyEnabled,
+  setBusyTaskId,
   setTrackerCopyEnabled,
   useBoardDispatch,
   useBoardSelector,
@@ -47,8 +49,9 @@ export function useBoardData({
   const [tasks, setTasks] = useState<readonly Task[] | undefined>(context.initialTasks)
   const [readError, setReadError] = useState<BoardReadError | null>(null)
   const syncRef = useRef<BoardSyncState>({
-    request: 0, active: false, saving: false, writing: false, ownWrite: null,
+    request: 0, scopeEpoch: 0, active: false, saving: false, writing: false, ownWrite: null,
   })
+  const prevTeamRef = useRef(teamId)
 
   const scopeKey = `${teamId ?? ''}|${taskId ?? ''}`
   if (prevScope !== scopeKey) {
@@ -58,8 +61,12 @@ export function useBoardData({
   }
 
   useEffect(() => {
-    dispatch(setTrackerCopyEnabled(trackerCopyEnabled))
-  }, [dispatch, trackerCopyEnabled])
+    if (prevTeamRef.current === teamId) return
+    prevTeamRef.current = teamId
+    dispatch(clearStatusMessage()); dispatch(setBusyTaskId(null))
+  }, [dispatch, teamId])
+
+  useEffect(() => { dispatch(setTrackerCopyEnabled(trackerCopyEnabled)) }, [dispatch, trackerCopyEnabled])
 
   const reload = useCallback(async () => {
     const state = syncRef.current
@@ -77,7 +84,8 @@ export function useBoardData({
     }
   }, [services, signal, taskId])
 
-  useBoardSync({ services, signal, rootRef, reload, syncRef, teamId })
+  const handleDisconnect = useCallback(() => { dispatch(setBusyTaskId(null)) }, [dispatch])
+  useBoardSync({ services, signal, rootRef, reload, syncRef, teamId, onDisconnect: handleDisconnect })
 
   const working = Boolean(busyTaskId)
   const mutations = useBoardMutations({ context, services, tasks, working, reload, syncRef })

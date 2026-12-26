@@ -1,4 +1,4 @@
-import { useRef, useState, type MutableRefObject } from 'react'
+import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import type { BoardServices, TaskChange, TaskCreateCommand } from '../model/types'
 import { clearStatusMessage, setStatusMessage, useBoardDispatch } from '../store'
 import type { BoardSyncState } from './useBoardSync'
@@ -7,18 +7,30 @@ export function useTaskCreate({
   services,
   reload,
   syncRef,
+  teamId,
 }: {
   services: BoardServices<TaskChange | undefined>
   reload: () => Promise<void>
   syncRef: MutableRefObject<BoardSyncState>
+  teamId?: string
 }) {
   const dispatch = useBoardDispatch()
   const [creating, setCreating] = useState(false)
   const creatingRef = useRef(false)
+  const createSeqRef = useRef(0)
+
+  useEffect(() => {
+    createSeqRef.current += 1
+    creatingRef.current = false
+    setCreating(false)
+  }, [teamId])
 
   const handleCreateTask = async (cmd: TaskCreateCommand): Promise<boolean> => {
     const state = syncRef.current
     if (!state.active || !services.createTask || creatingRef.current || state.saving) return false
+    const epoch = state.scopeEpoch
+    const seq = ++createSeqRef.current
+    const isAlive = () => state.active && state.scopeEpoch === epoch
     creatingRef.current = true
     state.saving = true
     state.writing = true
@@ -28,24 +40,29 @@ export function useTaskCreate({
     let createdOk = false
     try {
       const created = await services.createTask(cmd)
+      if (!isAlive()) return false
       if (created && typeof created === 'object' && typeof created.id === 'string' && typeof created.revision === 'number') {
         state.ownWrite = { id: created.id, revision: created.revision }
       }
       createdOk = true
-      if (state.active) dispatch(setStatusMessage({ text: 'Поручение создано' }))
+      dispatch(setStatusMessage({ text: 'Поручение создано' }))
     } catch (error) {
-      if (state.active) {
+      if (isAlive()) {
         dispatch(setStatusMessage({
           text: error instanceof Error ? error.message : 'Не удалось создать поручение.',
           error: true,
         }))
       }
     } finally {
-      state.writing = false
-      if (createdOk) await reload()
-      state.saving = false
-      creatingRef.current = false
-      setCreating(false)
+      if (state.scopeEpoch === epoch) {
+        state.writing = false
+        if (createdOk && state.active) await reload()
+        if (state.scopeEpoch === epoch) state.saving = false
+      }
+      if (createSeqRef.current === seq) {
+        creatingRef.current = false
+        setCreating(false)
+      }
     }
     return createdOk
   }

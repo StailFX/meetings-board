@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from 'react'
 import { useBoardFilters } from '../hooks/useBoardFilters'
 import type { BoardContext } from '../model/boardTypes'
+import { taskAccess } from '../model/permissions'
 import { columns } from '../model/sections'
 import type { Task, TaskStatus } from '../model/types'
 import { ColumnsGrid } from '../styles/columns.styles'
@@ -13,16 +14,20 @@ export function BoardColumns({
   tasks,
   context,
   effectiveDate,
+  draggingTaskId = null,
   renderCard,
   onDropTask,
 }: {
   tasks: readonly Task[]
   context: BoardContext
   effectiveDate: string
+  draggingTaskId?: string | null
   renderCard: (task: Task) => ReactElement
   onDropTask: (taskId: string, targetStatus: TaskStatus) => void
 }) {
   const [dragLane, setDragLane] = useState<TaskStatus | null>(null)
+  const draggingTask = draggingTaskId ? tasks.find(t => t.id === draggingTaskId) : undefined
+  const allowedTargets = draggingTask ? taskAccess(draggingTask, context).targets : null
   const {
     meeting, setMeeting, selectedAssignee, setAssignee, search, setSearch,
     quickFilter, setQuickFilter, sortBy, toggleSort, resetAll,
@@ -72,6 +77,7 @@ export function BoardColumns({
                 tasks={sections[status]}
                 visibleTasks={fullBoard ? sections[status] : sections[status].slice(0, 4)}
                 dragOver={dragLane === status}
+                canDrop={!allowedTargets || allowedTargets.includes(status)}
                 onDragEnterLane={lane => { if (dragLane !== lane) setDragLane(lane) }}
                 onDragLeaveLane={lane => setDragLane(cur => (cur === lane ? null : cur))}
                 onDropTask={onDropTask}

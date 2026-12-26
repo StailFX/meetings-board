@@ -238,3 +238,37 @@ test('loadAssignees invokes onUnauthorized and throws 401 when team members retu
   await expect(loadAssignees('/team-api', undefined, onUnauthorized)).rejects.toMatchObject({ status: 401 })
   expect(onUnauthorized).toHaveBeenCalledTimes(1)
 })
+
+test('does not replay POST mutations into a fresh anonymous session on 401', async () => {
+  const board = createStandBoard(() => 'Анна')
+  respond({ sessionToken: 'team-tok' })
+  respond({ detail: 'expired' }, 401)
+
+  await expect(board.updateTask({
+    taskId: tasks[0].id, expectedRevision: 1, requestId: 'r-no-replay', patch: { status: 'done' },
+  })).rejects.toMatchObject({ status: 401 })
+  expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+test('tolerates BroadcastChannel SecurityError in restricted iframe environments', async () => {
+  const OriginalBC = globalThis.BroadcastChannel
+  Object.defineProperty(globalThis, 'BroadcastChannel', {
+    configurable: true,
+    value: class BrokenBC {
+      constructor() { throw new DOMException('Blocked', 'SecurityError') }
+    },
+  })
+  try {
+    const board = createStandBoard(() => 'Анна')
+    const unsub = board.subscribe?.('task', () => {})
+    expect(typeof unsub).toBe('function')
+    unsub?.()
+    respond({ sessionToken: 'tok' })
+    respond({ ...tasks[0], revision: 2 })
+    await expect(board.updateTask({
+      taskId: tasks[0].id, expectedRevision: 1, requestId: 'r-bc', patch: { status: 'done' },
+    })).resolves.toMatchObject({ revision: 2 })
+  } finally {
+    Object.defineProperty(globalThis, 'BroadcastChannel', { configurable: true, value: OriginalBC })
+  }
+})

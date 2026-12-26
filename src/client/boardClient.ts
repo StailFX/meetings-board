@@ -7,15 +7,17 @@ import { ApiError, apiBase, isRecord } from './session'
 
 function broadcastTaskChange(id: string, revision: number, scope: string) {
   if (typeof BroadcastChannel === 'undefined') return
-  const sender = new BroadcastChannel(SYNC_CHANNEL_NAME)
-  try { sender.postMessage({ entity: 'task', id, revision, scope }) }
-  catch { /* ignore BroadcastChannel errors after a succeeded mutation */ }
-  finally { sender.close() }
+  let sender: BroadcastChannel | null = null
+  try {
+    sender = new BroadcastChannel(SYNC_CHANNEL_NAME)
+    sender.postMessage({ entity: 'task', id, revision, scope })
+  } catch { /* ignore BroadcastChannel errors after a succeeded mutation */ }
+  finally { sender?.close() }
 }
 
-export function createStandBoard(getActor: () => string, apiBaseUrl?: string): BoardServices<TaskChange | undefined> {
+export function createStandBoard(getActor: () => string, apiBaseUrl?: string, teamId?: string): BoardServices<TaskChange | undefined> {
   const base = apiBaseUrl ? resolveSafeApiBaseUrl(apiBaseUrl) : apiBase(window.location.hostname)
-  const syncScope = createSyncScope('stand', base)
+  const syncScope = createSyncScope('stand', base, teamId)
   const taskRequest = createTaskRequester(base)
 
   return {
@@ -47,7 +49,9 @@ export function createStandBoard(getActor: () => string, apiBaseUrl?: string): B
     },
     subscribe(entity, onChange) {
       if (typeof BroadcastChannel === 'undefined') return () => {}
-      const receiver = new BroadcastChannel(SYNC_CHANNEL_NAME)
+      let receiver: BroadcastChannel
+      try { receiver = new BroadcastChannel(SYNC_CHANNEL_NAME) }
+      catch { return () => {} }
       receiver.onmessage = ({ data }: MessageEvent<{ entity?: string; scope?: unknown } & Partial<TaskChange>>) => {
         if (data?.entity !== entity || !isMatchingSyncScope(data.scope, syncScope)) return
         const { id, revision } = data

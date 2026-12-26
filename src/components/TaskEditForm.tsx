@@ -13,7 +13,7 @@ export function TaskEditForm({
   task: Task
   effectiveDate: string
   locked: boolean
-  onSave: (patch: TaskPatch) => Promise<boolean>
+  onSave: (patch: TaskPatch, expectedRevision: number) => Promise<boolean>
   onCancel: () => void
 }) {
   const {

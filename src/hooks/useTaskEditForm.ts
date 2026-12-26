@@ -11,14 +11,15 @@ export function useTaskEditForm({
 }: {
   task: Task
   locked: boolean
-  onSave: (patch: TaskPatch) => Promise<boolean>
+  onSave: (patch: TaskPatch, expectedRevision: number) => Promise<boolean>
   onCancel: () => void
 }) {
-  const [title, setTitle] = useState(task.title)
-  const [dueDate, setDueDate] = useState<string | null>(task.dueDate ?? null)
-  const [notes, setNotes] = useState(task.notes ?? '')
-  const [extKey, setExtKey] = useState(task.externalRef?.key ?? '')
-  const [extUrl, setExtUrl] = useState(task.externalRef?.url ?? '')
+  const [baseTask] = useState(task)
+  const [title, setTitle] = useState(baseTask.title)
+  const [dueDate, setDueDate] = useState<string | null>(baseTask.dueDate ?? null)
+  const [notes, setNotes] = useState(baseTask.notes ?? '')
+  const [extKey, setExtKey] = useState(baseTask.externalRef?.key ?? '')
+  const [extUrl, setExtUrl] = useState(baseTask.externalRef?.url ?? '')
   const [extUrlError, setExtUrlError] = useState<string | null>(null)
 
   async function handleSubmit(event: FormEvent) {
@@ -33,7 +34,7 @@ export function useTaskEditForm({
       return
     }
     setExtUrlError(null)
-    const patch = buildEditPatch(task, {
+    const patch = buildEditPatch(baseTask, {
       title: trimmedTitle,
       dueDate,
       notes,
@@ -44,7 +45,7 @@ export function useTaskEditForm({
       onCancel()
       return
     }
-    const ok = await onSave(patch)
+    const ok = await onSave(patch, baseTask.revision)
     if (ok) onCancel()
   }
 

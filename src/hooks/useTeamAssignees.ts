@@ -7,8 +7,14 @@ export function useAssignmentDirectory(context: BoardContext, currentId?: string
   const [members, setMembers] = useState<Assignee[]>()
   const [failed, setFailed] = useState(false)
   const { apiBaseUrl, signal, onUnauthorized } = context
+  const teamId = context.auth?.team?.id
   const onUnauthorizedRef = useRef(onUnauthorized)
   onUnauthorizedRef.current = onUnauthorized
+
+  useEffect(() => {
+    setMembers(undefined)
+    setFailed(false)
+  }, [teamId, apiBaseUrl])
 
   useEffect(() => {
     if (!attempt || signal?.aborted) return
@@ -33,7 +39,7 @@ export function useAssignmentDirectory(context: BoardContext, currentId?: string
       signal?.removeEventListener('abort', abort)
       abort()
     }
-  }, [attempt, apiBaseUrl, currentId, signal])
+  }, [attempt, apiBaseUrl, currentId, signal, teamId])
 
   return {
     active: attempt > 0,
@@ -47,24 +53,30 @@ export function useAssignmentDirectory(context: BoardContext, currentId?: string
 
 export function useCreateAssignees(open: boolean, context: BoardContext) {
   const [teamAssignees, setTeamAssignees] = useState<Assignee[]>([])
-  const [assigneesLoaded, setAssigneesLoaded] = useState(false)
+  const [loadedKey, setLoadedKey] = useState<string | null>(null)
   const hasAuth = Boolean(context.auth)
   const { apiBaseUrl, signal, onUnauthorized } = context
+  const scopeKey = `${context.auth?.team?.id ?? ''}|${apiBaseUrl ?? ''}`
   const onUnauthorizedRef = useRef(onUnauthorized)
   onUnauthorizedRef.current = onUnauthorized
 
   useEffect(() => {
-    if (!open || !hasAuth || assigneesLoaded || signal?.aborted) return
+    setTeamAssignees([])
+    setLoadedKey(null)
+  }, [scopeKey])
+
+  useEffect(() => {
+    if (!open || !hasAuth || loadedKey === scopeKey || signal?.aborted) return
     const controller = new AbortController()
     const abort = () => controller.abort()
     signal?.addEventListener('abort', abort, { once: true })
     loadAssignees(apiBaseUrl, controller.signal, () => onUnauthorizedRef.current?.())
       .then(list => {
-        if (!controller.signal.aborted) { setTeamAssignees(list); setAssigneesLoaded(true) }
+        if (!controller.signal.aborted) { setTeamAssignees(list); setLoadedKey(scopeKey) }
       })
-      .catch(() => { /* Keep assigneesLoaded false so reopening retries after transient errors. */ })
+      .catch(() => { /* Keep loadedKey unset so reopening retries after transient errors. */ })
     return () => { signal?.removeEventListener('abort', abort); controller.abort() }
-  }, [open, hasAuth, apiBaseUrl, signal, assigneesLoaded])
+  }, [open, hasAuth, apiBaseUrl, signal, loadedKey, scopeKey])
 
   return teamAssignees
 }

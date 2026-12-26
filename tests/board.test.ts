@@ -1,4 +1,5 @@
 import { type Task, type TaskCommand, applyTaskUpdate, boardSections, isIsoDate, sourcePath, trackerText } from '../src/board'
+import { filterAndSortTasks } from '../src/model/taskFilters'
 import { tasks } from './tasks'
 
 const pending: Task = { ...tasks[0], assignmentState: 'pending' }
@@ -104,4 +105,13 @@ test.each([
 test('direct completion increments the revision once', () => {
   expect(applyTaskUpdate(tasks[0], { ...accept, patch: { status: 'done' } }, 'Анна'))
     .toMatchObject({ status: 'done', revision: 2 })
+})
+
+test('filterAndSortTasks always places undated tasks last in both due_asc and due_desc', () => {
+  const dated1 = { ...tasks[0], id: 'd1', dueDate: '2026-12-05' }
+  const dated2 = { ...tasks[0], id: 'd2', dueDate: '2026-12-20' }
+  const undated = { ...tasks[0], id: 'u1', dueDate: null }
+  const base = { quickFilter: 'all' as const, meeting: '', assignee: '', search: '', effectiveDate: '2026-12-10' }
+  expect(filterAndSortTasks([undated, dated2, dated1], { ...base, sortBy: 'due_asc' }).map(t => t.id)).toEqual(['d1', 'd2', 'u1'])
+  expect(filterAndSortTasks([undated, dated1, dated2], { ...base, sortBy: 'due_desc' }).map(t => t.id)).toEqual(['d2', 'd1', 'u1'])
 })

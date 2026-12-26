@@ -54,4 +54,5 @@ export type TaskUpdateHandler = (
   task: Task,
   patch: TaskPatch,
   message: string,
+  expectedRevision?: number,
 ) => Promise<boolean> | boolean | void

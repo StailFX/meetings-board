@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useMemo, useState } from 'react'
+import { startTransition, useEffect, useMemo, useRef, useState } from 'react'
 import type { BoardContext, QuickFilter, SortOrder } from '../model/boardTypes'
 import { boardSections, samePersonName, uniqueAssignees } from '../model/sections'
 import { filterAndSortTasks } from '../model/taskFilters'
@@ -20,6 +20,17 @@ export function useBoardFilters(tasks: readonly Task[], context: BoardContext, e
   const [search, setSearch] = useState('')
   const [quickFilter, setQuickFilter] = useState<QuickFilter>('all')
   const [sortBy, setSortBy] = useState<SortOrder>('default')
+  const teamId = context.auth?.team?.id
+  const prevTeamRef = useRef(teamId)
+
+  useEffect(() => {
+    if (prevTeamRef.current === teamId) return
+    prevTeamRef.current = teamId
+    dispatch(resetFilters())
+    setSearch('')
+    setQuickFilter('all')
+    setSortBy('default')
+  }, [dispatch, teamId])
 
   const meetings = new Map(tasks.map(task => [task.meetingId, task.meetingTitle ?? task.meetingId]))
   const assignees = uniqueAssignees(tasks)

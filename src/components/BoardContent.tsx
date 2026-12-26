@@ -1,4 +1,4 @@
-import { useCallback, type RefObject } from 'react'
+import { useCallback, useState, type RefObject } from 'react'
 import { useBoardData } from '../hooks/useBoardData'
 import type { BoardContext } from '../model/boardTypes'
 import { isIsoDate, todayIsoDate } from '../model/sections'
@@ -30,6 +30,7 @@ export function BoardContent({
     effectiveTrackerCopy, handleTaskUpdate, handleDropTask, handleCreateTask,
   } = useBoardData({ context, services, trackerCopyEnabled, rootRef })
 
+  const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null)
   const effectiveDate = isIsoDate(context.asOfDate) ? context.asOfDate : todayIsoDate()
   const taskCard = useCallback(
     (task: Task) => (
@@ -42,6 +43,7 @@ export function BoardContent({
         detail={Boolean(taskId)}
         trackerCopyEnabled={effectiveTrackerCopy}
         onTaskUpdate={handleTaskUpdate}
+        onDragTaskChange={setDraggingTaskId}
       />
     ),
     [context, effectiveDate, effectiveTrackerCopy, handleTaskUpdate, taskId, working],
@@ -64,7 +66,10 @@ export function BoardContent({
         taskId ? (
           detailTask ? taskCard(detailTask) : <Panel as="p" className="rb-panel">Поручение не найдено.</Panel>
         ) : (
-          <BoardColumns tasks={tasks} context={context} effectiveDate={effectiveDate} renderCard={taskCard} onDropTask={handleDropTask} />
+          <BoardColumns
+            tasks={tasks} context={context} effectiveDate={effectiveDate}
+            draggingTaskId={draggingTaskId} renderCard={taskCard} onDropTask={handleDropTask}
+          />
         )
       )}
     </>

@@ -9,6 +9,7 @@ export function KanbanLane({
   tasks,
   visibleTasks,
   dragOver,
+  canDrop = true,
   onDragEnterLane,
   onDragLeaveLane,
   onDropTask,
@@ -19,6 +20,7 @@ export function KanbanLane({
   tasks: readonly Task[]
   visibleTasks: readonly Task[]
   dragOver: boolean
+  canDrop?: boolean
   onDragEnterLane: (status: TaskStatus) => void
   onDragLeaveLane: (status: TaskStatus) => void
   onDropTask: (taskId: string, status: TaskStatus) => void
@@ -29,8 +31,12 @@ export function KanbanLane({
       className={`rb-column rb-column-${status}`}
       data-status={status}
       aria-label={label}
-      $dragOver={dragOver}
+      $dragOver={dragOver && canDrop}
       onDragOver={event => {
+        if (!canDrop) {
+          event.dataTransfer.dropEffect = 'none'
+          return
+        }
         event.preventDefault()
         event.dataTransfer.dropEffect = 'move'
         onDragEnterLane(status)
@@ -41,8 +47,9 @@ export function KanbanLane({
         }
       }}
       onDrop={event => {
-        event.preventDefault()
         onDragLeaveLane(status)
+        if (!canDrop) return
+        event.preventDefault()
         const droppedId = event.dataTransfer.getData('text/plain')
         if (droppedId) onDropTask(droppedId, status)
       }}

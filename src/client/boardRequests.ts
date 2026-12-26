@@ -66,12 +66,14 @@ export function createTaskRequester(base: string) {
   }
 
   return async function taskRequest(path: string, body?: object, signal?: AbortSignal) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
     const activeSession = ensureSession()
     await activeSession
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
     try {
       return await request(path, body, signal)
     } catch (error) {
-      if (!(error instanceof ApiError) || error.status !== 401) throw error
+      if (body || !(error instanceof ApiError) || error.status !== 401) throw error
       if (session === activeSession) {
         session = undefined
         token = null

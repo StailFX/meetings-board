@@ -932,3 +932,69 @@ test('switching team via rerender with a stable services reference clears Team A
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Задача команды B' })).toBeTruthy())
   expect(screen.queryByRole('heading', { name: 'Поздний секрет команды A' })).toBeNull()
 })
+
+test('editing a task snapshots its initial revision so background sync does not bypass 409 conflict protection', async () => {
+  let taskState = { ...inProgress, id: 't-edit', revision: 1, notes: 'Исходная заметка' }
+  let notifySync: (() => void) | undefined
+  const updateTask = jest.fn(async () => ({ ...taskState, revision: 3 }))
+  const services: Services = {
+    listTasks: async () => [taskState],
+    getTask: async () => taskState,
+    updateTask,
+    subscribe: (_entity, cb) => { notifySync = () => cb(undefined); return () => {} },
+  }
+
+  render(createElement(Screen, {
+    context: { basePath: '/', route: '/board/tasks/t-edit', auth: { role: 'lead', user: { id: 'lead', name: 'Ведущий' } }, services },
+  }))
+  expect(await screen.findByRole('heading', { name: inProgress.title })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Редактировать' }))
+  fireEvent.change(screen.getByLabelText(/Формулировка/), { target: { value: 'Новое название' } })
+
+  // Another user edits notes concurrently and bumps revision from 1 to 2.
+  taskState = { ...taskState, revision: 2, notes: 'Заметка другого участника' }
+  await act(async () => { notifySync?.() })
+  await waitFor(() => expect(taskState.revision).toBe(2))
+
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }))
+  await waitFor(() => expect(updateTask).toHaveBeenCalledTimes(1))
+  expect(updateTask).toHaveBeenCalledWith(expect.objectContaining({
+    taskId: 't-edit',
+    expectedRevision: 1,
+    patch: { title: 'Новое название' },
+  }))
+})
+
+test('switching team discards stale Team A mutation toast/reload and resets search filter', async () => {
+  const teamATask = { ...inProgress, id: 't-a', title: 'Задача команды A' }
+  const teamBTask = { ...inProgress, id: 't-b', title: 'Задача команды B' }
+  let resolveMutA!: (t: typeof teamATask) => void
+  const servicesA: Services = {
+    listTasks: jest.fn(async () => [teamATask]),
+    getTask: jest.fn(),
+    updateTask: jest.fn(() => new Promise(r => { resolveMutA = r })),
+  }
+  const servicesB: Services = {
+    listTasks: jest.fn(async () => [teamBTask]),
+    getTask: jest.fn(),
+    updateTask: jest.fn(),
+  }
+
+  const view = render(createElement(Screen, {
+    context: { basePath: '/', auth: { role: 'owner', user: { id: 'o1', name: 'Ольга' }, team: { id: 'team-a' } }, services: servicesA },
+  }))
+  expect(await screen.findByRole('heading', { name: 'Задача команды A' })).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Поиск поручений'), { target: { value: 'команды A' } })
+  fireEvent.click(screen.getByRole('combobox', { name: 'Статус поручения: Задача команды A' }))
+  fireEvent.click(screen.getByRole('option', { name: 'Готово' }))
+
+  view.rerender(createElement(Screen, {
+    context: { basePath: '/', auth: { role: 'owner', user: { id: 'o1', name: 'Ольга' }, team: { id: 'team-b' } }, services: servicesB },
+  }))
+  expect(await screen.findByRole('heading', { name: 'Задача команды B' })).toBeTruthy()
+  expect((screen.getByLabelText('Поиск поручений') as HTMLInputElement).value).toBe('')
+
+  await act(async () => { resolveMutA({ ...teamATask, status: 'done', revision: 2 }) })
+  expect(servicesB.listTasks).toHaveBeenCalledTimes(1)
+  expect(screen.queryByText(/выполнено/i)).toBeNull()
+})

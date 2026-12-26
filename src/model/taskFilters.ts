@@ -50,8 +50,13 @@ export function filterAndSortTasks(tasks: readonly Task[], criteria: TaskFilterC
 
   if (sortBy === 'default') return filtered
   return [...filtered].sort((a, b) => {
-    const da = isIsoDate(a.dueDate) ? a.dueDate : '9999-99-99'
-    const db = isIsoDate(b.dueDate) ? b.dueDate : '9999-99-99'
+    const hasA = isIsoDate(a.dueDate)
+    const hasB = isIsoDate(b.dueDate)
+    if (!hasA && !hasB) return 0
+    if (!hasA) return 1
+    if (!hasB) return -1
+    const da = a.dueDate as string
+    const db = b.dueDate as string
     if (da === db) return 0
     return sortBy === 'due_asc' ? da.localeCompare(db) : db.localeCompare(da)
   })
